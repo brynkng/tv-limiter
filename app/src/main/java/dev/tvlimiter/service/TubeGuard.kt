@@ -17,6 +17,10 @@ import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.ReportQueueRepository
 import dev.tvlimiter.data.ReportUploader
+import dev.tvlimiter.data.RepositorySettings
+import dev.tvlimiter.data.SettingsSyncRepository
+import dev.tvlimiter.data.SettingsSyncer
+import dev.tvlimiter.data.SyncResult
 import dev.tvlimiter.data.SpanUploader
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.TubeGuardTransport
@@ -34,6 +38,8 @@ import dev.tvlimiter.domain.PairResult
 import dev.tvlimiter.domain.ProfileLinks
 import dev.tvlimiter.domain.Shorts
 import dev.tvlimiter.domain.SpanUpdate
+import dev.tvlimiter.domain.StartResult
+import dev.tvlimiter.domain.TokenResult
 import dev.tvlimiter.domain.TubeGuardChild
 import dev.tvlimiter.domain.TubeGuardWire
 import dev.tvlimiter.domain.UploadOutcome
@@ -364,20 +370,91 @@ object TubeGuard {
             UploadOutcome.Rejected -> Unit
         }
         TrackingService.refreshNotice(context)
+        // Each check-in also brings the settings up to date, so a TV that is rarely on still catches up.
+        syncSettingsNow(context)
         true
     }
 
-    /** Asks the backend to pair with [code]. The slow part: call it off the main thread. */
-    fun pair(context: Context, code: String): PairResult {
-        // The name the TV's owner gave it in its settings ("Living Room TV"), or a plain one when it has none.
-        val name = Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: "Android TV (${Build.MODEL})"
-        val body = TubeGuardWire.pairBody(code, name, TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
-        val reply = try {
-            transport.post(TubeGuardWire.PAIR, null, body)
-        } catch (e: IOException) {
-            return PairResult.Unreachable
+    // Settings sync --------------------------------------------------------------------------------------
+
+    private var settingsSyncer: SettingsSyncer? = null
+    private val settingsSyncQueued = AtomicBoolean(false)
+    @Volatile private var lastSettingsSyncMs = 0L
+
+    /**
+     * Brings the TV's settings and the account's copy up to date, on the worker thread. Safe to call from any thread
+     * and often: a sync already waiting to run covers this call too.
+     */
+    fun syncSettings(context: Context) {
+        if (!isConnected(context)) return
+        if (!settingsSyncQueued.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        worker.execute {
+            settingsSyncQueued.set(false)
+            syncSettingsNow(app)
         }
-        return TubeGuardWire.pairResult(reply.status, reply.body)
+    }
+
+    /** Called on each tracking tick while the screen is on: a sync every 2 minutes. Never waits on the network. */
+    fun syncSettingsIfDue(context: Context, nowElapsedMs: Long) {
+        if (nowElapsedMs - lastSettingsSyncMs < SETTINGS_SYNC_EVERY_MS && lastSettingsSyncMs != 0L) return
+        lastSettingsSyncMs = nowElapsedMs
+        syncSettings(context)
+    }
+
+    /** Runs on the worker thread (or a job's own thread). A failure is left for the next sync, which sends the same changes. */
+    internal fun syncSettingsNow(context: Context): SyncResult = synchronized(this) {
+        if (!isConnected(context)) return SyncResult.NotSignedIn
+        lastSettingsSyncMs = SystemClock.elapsedRealtime()
+        val link = TubeGuardLinkRepository.get(context)
+        val syncer = settingsSyncer ?: SettingsSyncer(
+            state = SettingsSyncRepository.get(context),
+            local = RepositorySettings(context),
+            transport = transport,
+            token = { link.current().deviceToken },
+        ).also { settingsSyncer = it }
+        val result = try {
+            syncer.sync()
+        } catch (e: Exception) {
+            // A disk problem or similar. The base is saved only after everything applied, so the next sync tries again.
+            Log.w(TAG, "Settings sync failed: ${e.javaClass.simpleName}")
+            SyncResult.Failed
+        }
+        if (result == SyncResult.Disconnected) removedByParent(context)
+        result
+    }
+
+    /** The name the TV's owner gave it in its settings ("Living Room TV"), or a plain one when it has none. */
+    private fun deviceName(context: Context): String =
+        Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: "Android TV (${Build.MODEL})"
+
+    /**
+     * Asks TubeGuard for a sign-in code to show as a QR code. Slow: call it off the main thread, for example on
+     * [screenWorker]. [nowMs] is the screen's elapsed clock, which the code's expiry is measured on.
+     */
+    fun startSignIn(context: Context, nowMs: Long): StartResult {
+        if (!enabled) return StartResult.Unreachable
+        val body = TubeGuardWire.deviceAuthBody(deviceName(context), TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
+        val reply = try {
+            transport.post(TubeGuardWire.DEVICE_AUTH, null, body)
+        } catch (e: IOException) {
+            return StartResult.Unreachable
+        }
+        return TubeGuardWire.startResult(reply.status, reply.body, nowMs)
+    }
+
+    /**
+     * Asks TubeGuard whether a parent approved the sign-in request [deviceCode] belongs to. Slow: call it off the
+     * main thread. On [TokenResult.Paired] the caller saves the pairing with [connected].
+     */
+    fun pollSignIn(deviceCode: String): TokenResult {
+        if (!enabled) return TokenResult.Unreachable
+        val reply = try {
+            transport.post(TubeGuardWire.DEVICE_AUTH_TOKEN, null, TubeGuardWire.deviceAuthTokenBody(deviceCode))
+        } catch (e: IOException) {
+            return TokenResult.Unreachable
+        }
+        return TubeGuardWire.tokenResult(reply.status, reply.body)
     }
 
     /** Saves a new pairing and starts the check-ins. */
@@ -387,6 +464,8 @@ object TubeGuard {
         spanUploader?.clear()
         usageUploader?.clear()
         ReportQueueRepository.get(app).clear()
+        // A new sign-in starts the account's copy of the settings from what this TV has now.
+        SettingsSyncRepository.get(app).clear()
         TubeGuardLinkRepository.get(app).connect(paired.deviceId, paired.deviceToken, paired.children, paired.shortsBlocked)
         ProfilesRepository.get(app).autoLink(paired.children)
         schedule(app)
@@ -410,6 +489,8 @@ object TubeGuard {
             }
         }
         TubeGuardLinkRepository.get(app).forget()
+        // Only the record of what the account had. Every limit, profile and passkey stays on the TV.
+        SettingsSyncRepository.get(app).clear()
         spanUploader?.clear()
         usageUploader?.clear()
         ReportQueueRepository.get(app).clear()
@@ -423,6 +504,8 @@ object TubeGuard {
         spanUploader?.clear()
         usageUploader?.clear()
         TubeGuardLinkRepository.get(context).markDisconnected()
+        // The account's copy is gone. The TV keeps its own settings and keeps enforcing them.
+        SettingsSyncRepository.get(context).clear()
         ReportQueueRepository.get(context).clear()
         BlockCacheRepository.get(context).save(emptyList())
         cancelJobs(context)
@@ -478,4 +561,5 @@ object TubeGuard {
     private fun jobService(context: Context) = ComponentName(context, TubeGuardJobService::class.java)
 
     private const val RETRY_AFTER_ERROR_MS = 5 * 60_000L
+    private const val SETTINGS_SYNC_EVERY_MS = 2 * 60_000L
 }

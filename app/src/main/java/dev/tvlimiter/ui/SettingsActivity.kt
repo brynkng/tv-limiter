@@ -11,10 +11,14 @@ import dev.tvlimiter.BuildConfig
 import dev.tvlimiter.R
 import dev.tvlimiter.domain.ParentMode
 import dev.tvlimiter.data.LimitsRepository
+import dev.tvlimiter.data.OnboardingRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
+import dev.tvlimiter.data.SettingsSyncRepository
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.UsageRepository
+import dev.tvlimiter.domain.FirstRun
+import dev.tvlimiter.domain.FirstStep
 import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.LinkStatus
 import dev.tvlimiter.domain.Profile
@@ -31,7 +35,7 @@ import java.time.format.DateTimeFormatter
  */
 class SettingsActivity : GuardedActivity() {
     private lateinit var content: LinearLayout
-    private var confirmDisconnect = false
+    private var confirmSignOut = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,14 +50,26 @@ class SettingsActivity : GuardedActivity() {
         content = scrollScreen()
     }
 
-    override fun unlockIntent(): Intent =
-        PinRepository.guard(this).let { guard ->
+    override fun unlockIntent(): Intent {
+        val guard = PinRepository.guard(this)
+        // A TV already signed in (an older build paired it) has nothing to welcome it to.
+        val welcomeSeen = OnboardingRepository.get(this).welcomeSeen() || TubeGuard.isConnected(this)
+        return when (FirstRun.next(guard.hasPin(), guard.isDamaged(), TubeGuard.enabled, welcomeSeen)) {
+            FirstStep.WELCOME -> Intent(this, WelcomeActivity::class.java)
+            FirstStep.PASSKEY_SETUP -> Intent(this, PinSetupActivity::class.java)
             // A damaged passkey file goes to the passkey gate, which explains it, never to setup.
-            if (guard.hasPin() || guard.isDamaged()) super.unlockIntent() else Intent(this, PinSetupActivity::class.java)
+            FirstStep.PASSKEY_GATE -> super.unlockIntent()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A parent leaving Settings may have changed a limit or a profile here. Send it now rather than in 2 minutes.
+        TubeGuard.syncSettings(this)
+    }
 
     override fun onUnlockedResume() {
-        confirmDisconnect = false
+        confirmSignOut = false
         render()
     }
 
@@ -196,18 +212,18 @@ class SettingsActivity : GuardedActivity() {
         content.addView(row.fullWidth(this, top = 40))
     }
 
-    /** Connecting this TV to a TubeGuard family. Left out entirely in a build with no TubeGuard address. */
+    /** Signing this TV in to a TubeGuard family. Left out entirely in a build with no TubeGuard address. */
     private fun tubeGuardSection() {
         if (!TubeGuard.enabled) return
         val link = TubeGuardLinkRepository.get(this).current()
         val accessOn = PermissionStatus.hasNotificationAccess(this)
         val (status, warn) = when {
             link.isConnected && !accessOn ->
-                "Connected to ${PairingViewModel.names(link.children)}, but notification access is off, so no videos can be reported." to true
-            link.isConnected -> "Connected. YouTube videos watched here are reported for ${PairingViewModel.names(link.children)}." to false
+                "Signed in for ${SignInViewModel.names(link.children)}, but notification access is off, so no videos can be reported." to true
+            link.isConnected -> "Signed in. YouTube videos watched here are reported for ${SignInViewModel.names(link.children)}." to false
             link.status == LinkStatus.DISCONNECTED ->
-                "Disconnected. This TV was removed in the TubeGuard parent app, so nothing is being reported." to true
-            else -> "Not connected. Connect this TV to your family's TubeGuard parent app to report which YouTube videos are watched." to false
+                "Signed out. This TV was removed in the TubeGuard parent app, so nothing is being reported." to true
+            else -> "Not signed in. Sign in with your family's TubeGuard account to report which YouTube videos are watched." to false
         }
         val row = row()
         val text = column()
@@ -215,25 +231,28 @@ class SettingsActivity : GuardedActivity() {
         text.addView(label(status, sizeSp = 15f, colorId = if (warn) R.color.warn else R.color.muted))
         if (link.isConnected) {
             text.addView(label("Nothing is reported while parent mode is on.", sizeSp = 15f, colorId = R.color.muted))
+            val synced = SettingsSyncRepository.get(this).current().lastSyncedAtMs
+            text.addView(
+                label("${SyncNotice.KEPT} ${SyncNotice.lastSaved(synced, System.currentTimeMillis())}", sizeSp = 15f, colorId = R.color.muted),
+            )
         }
         row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         if (link.isConnected) {
-            val button = if (confirmDisconnect) {
-                tvButton("Press again to disconnect") {
-                    confirmDisconnect = false
+            val button = if (confirmSignOut) {
+                tvButton("Press again to sign out") {
+                    confirmSignOut = false
                     TubeGuard.disconnect(this)
                     render(focusTag = TAG_TUBEGUARD)
                 }
             } else {
-                tvButton("Disconnect") {
-                    confirmDisconnect = true
+                tvButton("Sign out of TubeGuard") {
+                    confirmSignOut = true
                     render(focusTag = TAG_TUBEGUARD)
                 }
             }
             row.addView(button.apply { tag = TAG_TUBEGUARD })
         } else {
-            val label = if (link.status == LinkStatus.DISCONNECTED) "Connect again" else "Connect to TubeGuard"
-            row.addView(tvButton(label) { startActivity(Intent(this, TubeGuardActivity::class.java)) }.apply { tag = TAG_TUBEGUARD })
+            row.addView(tvButton("Sign in with TubeGuard") { startActivity(Intent(this, TubeGuardActivity::class.java)) }.apply { tag = TAG_TUBEGUARD })
         }
         content.addView(row.fullWidth(this, top = 40))
     }

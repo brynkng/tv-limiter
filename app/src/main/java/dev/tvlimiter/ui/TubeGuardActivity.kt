@@ -1,151 +1,174 @@
 package dev.tvlimiter.ui
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
-import android.view.KeyEvent
-import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
 import dev.tvlimiter.R
-import dev.tvlimiter.domain.PairResult
-import dev.tvlimiter.domain.PairingCodeEntry
+import dev.tvlimiter.data.PinRepository
+import dev.tvlimiter.domain.TokenResult
 import dev.tvlimiter.service.TrackingService
 import dev.tvlimiter.service.TubeGuard
-import java.util.concurrent.Executors
 
 /**
- * "Connect to TubeGuard": the parent types the code from the TubeGuard parent app on an on-screen number
- * grid, with the remote's arrows and OK. The code is checked as soon as the last digit goes in. Behind the
- * passkey like the other settings screens.
+ * "Sign in with TubeGuard": a QR code and a short code the parent opens on their phone, where they sign in and
+ * approve this TV. The screen asks TubeGuard every few seconds, only while it is on screen, and connects on its
+ * own once a parent approves. Behind the passkey like the other settings screens, except when the first-run
+ * welcome screen opens it on a TV that has no passkey yet.
  */
 class TubeGuardActivity : GuardedActivity() {
-    private val model = PairingViewModel()
+    private val model = SignInViewModel()
     private val main = Handler(Looper.getMainLooper())
-    private val boxes = ArrayList<TextView>()
-    private lateinit var message: TextView
-    private val keys = HashMap<String, View>()
-    private var lastKey = "5"
+    private var resumed = false
+    private var shown: SignInViewModel.Status? = null
+    private var fromWelcome = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            step()
+            main.postDelayed(this, TICK_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!TubeGuard.enabled) return finish()
-        showEntry()
+        fromWelcome = intent.getBooleanExtra(EXTRA_FROM_WELCOME, false)
     }
 
-    override fun onUnlockedResume() = Unit
+    /** From the welcome screen, a TV with no passkey yet signs in first. Anywhere else, or once a passkey exists, it asks for it. */
+    override fun needsUnlock(): Boolean =
+        !fromWelcome || PinRepository.guard(this).let { it.hasPin() || it.isDamaged() }
 
-    private fun showEntry() {
-        boxes.clear()
-        keys.clear()
-        val content = scrollScreen()
-        content.gravity = Gravity.CENTER_HORIZONTAL
-        content.setPadding(dp(64), dp(24), dp(64), dp(16))
-        content.addView(label("Connect to TubeGuard", sizeSp = 30f, bold = true).apply { gravity = Gravity.CENTER }.fullWidth(this))
-
-        // One line of help, which gives way to what is happening or what went wrong.
-        message = label("", sizeSp = 16f).apply { gravity = Gravity.CENTER }
-        content.addView(message, LinearLayout.LayoutParams(dp(760), dp(56)).apply { topMargin = dp(6) })
-
-        val code = row().apply { clipChildren = false }
-        repeat(PairingCodeEntry.LENGTH) { i ->
-            val box = label("", sizeSp = 26f, weight = Weight.MEDIUM).apply {
-                gravity = Gravity.CENTER
-                background = rounded(R.color.panel, radiusDp = 10)
-            }
-            boxes += box
-            val gap = if (i == PairingCodeEntry.LENGTH / 2 - 1) 24 else 8
-            code.addView(box, LinearLayout.LayoutParams(dp(44), dp(52)).apply { marginEnd = dp(gap) })
-        }
-        content.addView(code.margins(this, top = 8))
-        content.addView(grid().margins(this, top = 8))
+    override fun onUnlockedResume() {
+        resumed = true
         render()
-        // After the first layout, so the focus lands on the key in the middle of the grid.
-        content.post { keys[lastKey]?.requestFocus() }
+        main.removeCallbacks(ticker)
+        main.post(ticker)
     }
 
-    /** Three keys across: 1 to 9, then Delete, 0 and Cancel. */
-    private fun grid(): LinearLayout {
-        val grid = column(Gravity.CENTER_HORIZONTAL).apply { clipChildren = false }
-        val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("Delete", "0", "Cancel"))
-        for (line in rows) {
-            val r = row().apply { clipChildren = false }
-            for (name in line) {
-                val key = tvButton(name) { press(name) }.apply {
-                    // Keys are the same size so the grid reads as a grid from across the room.
-                    minHeight = dp(44)
-                    minimumHeight = dp(44)
-                    setPadding(dp(8), dp(4), dp(8), dp(4))
-                }
-                keys[name] = key
-                r.addView(key, LinearLayout.LayoutParams(dp(140), dp(46)).apply { marginEnd = dp(8); topMargin = dp(8) })
-            }
-            grid.addView(r)
-        }
-        return grid
+    override fun onPause() {
+        super.onPause()
+        // No polling while the screen is away. Coming back picks up where it left off, or gets a new code.
+        resumed = false
+        main.removeCallbacks(ticker)
     }
 
-    private fun press(name: String) {
-        when (name) {
-            "Cancel" -> return finish()
-            "Delete" -> model.delete()
-            else -> model.press(name.toInt())
-        }
-        lastKey = name
-        val code = model.beginCheck()
-        render()
-        if (code != null) check(code)
-    }
-
-    private fun check(code: String) {
+    private fun step() {
         val app = applicationContext
-        worker.execute {
-            val result = TubeGuard.pair(app, code)
-            // Saved here, before the screen hears about it, so a screen closed meanwhile still leaves the TV paired.
-            if (result is PairResult.Paired) TubeGuard.connected(app, result)
-            main.post {
-                if (isDestroyed) return@post
-                model.finishCheck(result)
-                if (model.status is PairingViewModel.Status.Connected) showConnected() else render()
+        when (val next = model.tick(SystemClock.elapsedRealtime())) {
+            SignInViewModel.Step.Wait -> Unit
+            SignInViewModel.Step.Start -> TubeGuard.screenWorker.execute {
+                val result = TubeGuard.startSignIn(app, SystemClock.elapsedRealtime())
+                main.post {
+                    if (isDestroyed) return@post
+                    model.started(result, SystemClock.elapsedRealtime())
+                    render()
+                }
+            }
+            is SignInViewModel.Step.Poll -> TubeGuard.screenWorker.execute {
+                val result = TubeGuard.pollSignIn(next.deviceCode)
+                // Saved here, before the screen hears about it, so a screen closed meanwhile still leaves the TV signed in.
+                if (result is TokenResult.Paired) TubeGuard.connected(app, result.paired)
+                main.post {
+                    if (isDestroyed) return@post
+                    model.polled(next.deviceCode, result, SystemClock.elapsedRealtime())
+                    render()
+                }
             }
         }
+        render()
     }
 
+    /** Rebuilds the screen only when what it shows changed, so the QR code isn't redrawn every second. */
     private fun render() {
-        if (model.status is PairingViewModel.Status.Connected) return
-        boxes.forEachIndexed { i, box ->
-            val digit = model.entry.digitAt(i)
-            box.text = digit?.toString() ?: ""
-            box.background = rounded(
-                R.color.panel,
-                radiusDp = 10,
-                strokeColorId = if (model.status is PairingViewModel.Status.Problem) R.color.warn else if (digit != null) R.color.accent else null,
-            )
-        }
         val status = model.status
-        message.setTextColor(color(if (status is PairingViewModel.Status.Problem) R.color.warn else R.color.muted))
-        message.text = when (status) {
-            PairingViewModel.Status.Checking -> "Checking the code…"
-            is PairingViewModel.Status.Problem -> status.message
-            else -> "In the TubeGuard parent app, choose your child to get an 8 digit code, then type it here."
+        if (status == shown) return
+        shown = status
+        when (status) {
+            SignInViewModel.Status.Starting -> showMessage("Getting a code…", null)
+            is SignInViewModel.Status.ShowingCode -> showCode(status)
+            is SignInViewModel.Status.Connected -> showConnected(status)
+            SignInViewModel.Status.Denied -> showMessage(SignInViewModel.Status.Denied.MESSAGE, "Sign in")
+            SignInViewModel.Status.NeedsNewCode ->
+                showMessage("The code ran out before anyone signed in. Get a new code to try again.", "Get a new code")
+            is SignInViewModel.Status.Problem -> showMessage(status.message, "Try again")
         }
-        // Focus stays on the grid whatever happened, so a retry never needs a hunt for the keys.
-        if (currentFocus == null) keys[lastKey]?.requestFocus()
     }
 
-    private fun showConnected() {
-        val status = model.status as PairingViewModel.Status.Connected
+    private fun screen(): LinearLayout {
         val root = FrameLayout(this).apply { setBackgroundColor(color(R.color.bg)) }
         setContentView(root)
         val content = column(Gravity.CENTER_HORIZONTAL).apply { setPadding(dp(64), 0, dp(64), 0) }
-        content.addView(label("Connected to TubeGuard", sizeSp = 34f, bold = true).apply { gravity = Gravity.CENTER }.fullWidth(this))
+        root.addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        content.addView(label("Sign in with TubeGuard", sizeSp = 30f, bold = true).apply { gravity = Gravity.CENTER }.fullWidth(this))
+        return content
+    }
+
+    /** Getting a code, or what went wrong with a button to start again ([action] is null while there is nothing to press). */
+    private fun showMessage(text: String, action: String?) {
+        val content = screen()
+        val warn = action != null
         content.addView(
-            label("This TV is now paired to ${PairingViewModel.names(status.children)}.", sizeSp = 22f).apply { gravity = Gravity.CENTER }
+            label(text, sizeSp = 18f, colorId = if (warn) R.color.warn else R.color.muted).apply { gravity = Gravity.CENTER }
+                .fullWidth(this, top = 16),
+        )
+        val buttons = row()
+        val first = action?.let {
+            tvButton(it) {
+                model.tryAgain()
+                step()
+            }
+        }
+        first?.let { buttons.addView(it.margins(this, end = 16)) }
+        val cancel = tvButton("Cancel") { finish() }
+        buttons.addView(cancel)
+        content.addView(buttons.margins(this, top = 28))
+        (first ?: cancel).requestFocus()
+    }
+
+    private fun showCode(status: SignInViewModel.Status.ShowingCode) {
+        val content = screen()
+        val body = row().apply { gravity = Gravity.CENTER }
+        val size = Qr.outerSize(this)
+        body.addView(Qr.view(this, status.uriComplete), LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(48) })
+
+        val steps = column()
+        steps.addView(label("Scan the code with your phone's camera.", sizeSp = 20f))
+        steps.addView(label("No camera? On any phone or computer, go to", sizeSp = 16f, colorId = R.color.muted).margins(this, top = 20))
+        steps.addView(label(status.uri.removePrefix("https://").removePrefix("http://"), sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 4))
+        steps.addView(label("and enter this code:", sizeSp = 16f, colorId = R.color.muted).margins(this, top = 12))
+        steps.addView(label(status.code, sizeSp = 40f, bold = true).apply { letterSpacing = 0.08f }.margins(this, top = 4))
+        body.addView(steps)
+        content.addView(body.margins(this, top = 24))
+
+        val waiting = status.notice ?: "Waiting for you to finish on your phone."
+        content.addView(
+            label(waiting, sizeSp = 16f, colorId = if (status.notice != null) R.color.warn else R.color.muted).apply { gravity = Gravity.CENTER }
+                .fullWidth(this, top = 24),
+        )
+        val cancel = tvButton("Cancel") { finish() }
+        content.addView(cancel.margins(this, top = 20))
+        cancel.requestFocus()
+    }
+
+    private fun showConnected(status: SignInViewModel.Status.Connected) {
+        main.removeCallbacks(ticker)
+        val root = FrameLayout(this).apply { setBackgroundColor(color(R.color.bg)) }
+        setContentView(root)
+        val content = column(Gravity.CENTER_HORIZONTAL).apply { setPadding(dp(64), 0, dp(64), 0) }
+        content.addView(label("Signed in to TubeGuard", sizeSp = 34f, bold = true).apply { gravity = Gravity.CENTER }.fullWidth(this))
+        content.addView(
+            label("This TV is now connected to ${SignInViewModel.names(status.children)}.", sizeSp = 22f).apply { gravity = Gravity.CENTER }
                 .margins(this, top = 16),
         )
         val access = if (PermissionStatus.hasNotificationAccess(this)) {
@@ -153,15 +176,19 @@ class TubeGuardActivity : GuardedActivity() {
         } else {
             " One more step: on the main screen, allow notification access so TV Limiter can see what is playing."
         }
+        val next = if (fromWelcome) " Next, choose the parent passkey that keeps children out of these settings." else ""
         content.addView(
             label(
-                "Each YouTube video watched here is now reported to your family's TubeGuard parent app. Nothing is reported while parent mode is on.$access",
+                "Each YouTube video watched here is now reported to your family's TubeGuard parent app. Nothing is reported while parent mode is on.$access$next",
                 sizeSp = 16f,
                 colorId = R.color.muted,
             ).apply { gravity = Gravity.CENTER }.margins(this, top = 12),
         )
         askToShowNotice()
-        val done = tvButton("Done") { finish() }
+        val done = tvButton(if (fromWelcome) "Next" else "Done") {
+            setResult(RESULT_OK)
+            finish()
+        }
         content.addView(done.margins(this, top = 28))
         root.addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         done.requestFocus()
@@ -181,19 +208,20 @@ class TubeGuardActivity : GuardedActivity() {
         if (requestCode == REQUEST_NOTICE) TrackingService.refreshNotice(this)
     }
 
-    /** A number key or Backspace on a keyboard or remote does the same as its button. */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (model.status !is PairingViewModel.Status.Connected && event.repeatCount == 0) {
-            when (keyCode) {
-                in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> return true.also { press((keyCode - KeyEvent.KEYCODE_0).toString()) }
-                KeyEvent.KEYCODE_DEL -> return true.also { press("Delete") }
-            }
-        }
-        return super.onKeyDown(keyCode, event)
+    @Deprecated("Back after signing in counts as Next or Done")
+    override fun onBackPressed() {
+        // Signed in already: back counts as pressing Next or Done, so the welcome screen moves on.
+        if (model.status is SignInViewModel.Status.Connected) setResult(RESULT_OK)
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
-    private companion object {
-        const val REQUEST_NOTICE = 43
-        val worker = Executors.newSingleThreadExecutor()
+    companion object {
+        private const val REQUEST_NOTICE = 43
+        private const val TICK_MS = 1_000L
+        private const val EXTRA_FROM_WELCOME = "from_welcome"
+
+        fun fromWelcome(context: Context): Intent =
+            Intent(context, TubeGuardActivity::class.java).putExtra(EXTRA_FROM_WELCOME, true)
     }
 }

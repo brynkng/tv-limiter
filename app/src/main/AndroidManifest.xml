@@ -58,6 +58,7 @@
         <activity android:name=".ui.ReportActivity" android:exported="false" />
         <activity android:name=".ui.ProfileEditorActivity" android:exported="false" />
         <activity android:name=".ui.TubeGuardActivity" android:enabled="${tubeguardEnabled}" android:exported="false" />
+        <activity android:name=".ui.WelcomeActivity" android:enabled="${tubeguardEnabled}" android:exported="false" />
 
         <activity
             android:name=".ui.BlockActivity"
