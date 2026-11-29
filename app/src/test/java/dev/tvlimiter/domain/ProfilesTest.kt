@@ -13,25 +13,22 @@ class ProfilesTest {
     private val teen = Profile("b2", "Ava", AgeBand.TEEN)
 
     @Test
-    fun `only young children may skip the passkey`() {
-        assertTrue(AgeBand.YOUNG.passkeyOptional)
-        assertFalse(AgeBand.OLDER.passkeyOptional)
-        assertFalse(AgeBand.TEEN.passkeyOptional)
+    fun `a child of any age without a passkey starts at once`() {
+        for (band in AgeBand.entries) {
+            assertTrue(Profile("c3", "Kid", band).startsWithoutPasskey(hasPasskey = false))
+        }
     }
 
     @Test
-    fun `a young child without a passkey starts at once, with one they enter it`() {
-        assertTrue(young.startsWithoutPasskey(hasPasskey = false))
+    fun `a child of any age with a passkey enters it`() {
         assertFalse(young.startsWithoutPasskey(hasPasskey = true))
-        assertFalse(young.needsPasskey(hasPasskey = false))
+        assertFalse(teen.startsWithoutPasskey(hasPasskey = true))
     }
 
     @Test
-    fun `an older child always enters a passkey and needs one set`() {
-        assertFalse(teen.startsWithoutPasskey(hasPasskey = false))
-        assertFalse(teen.startsWithoutPasskey(hasPasskey = true))
-        assertTrue(teen.needsPasskey(hasPasskey = false))
-        assertFalse(teen.needsPasskey(hasPasskey = true))
+    fun `one teen profile with no passkey needs no picker, like the default profile`() {
+        assertFalse(Profiles.needsPicker(listOf(teen)) { false })
+        assertTrue(Profiles.needsPicker(listOf(teen)) { true })
     }
 
     @Test

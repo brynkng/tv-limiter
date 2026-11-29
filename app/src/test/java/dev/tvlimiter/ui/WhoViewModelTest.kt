@@ -70,12 +70,20 @@ class WhoViewModelTest {
     }
 
     @Test
-    fun `a teen with no passkey set can't start`() {
+    fun `a teen with no passkey set starts at once`() {
         val model = model()
         model.pick(WhoChoice.Child(teen))
-        assertEquals(PinCheck.NoPin, model.checkPin("DDDDDD"))
+        assertEquals(WhoStep.DONE, model.step)
+        assertEquals("b2", viewer)
+    }
+
+    @Test
+    fun `the parent tile still needs the parent passkey when no child has one`() {
+        val model = model()
+        model.pick(WhoChoice.Parent)
         assertEquals(WhoStep.PIN, model.step)
-        assertNull(viewer)
+        assertTrue(model.checkPin("DDDDDD") is PinCheck.Wrong)
+        assertFalse(parentMode)
     }
 
     @Test

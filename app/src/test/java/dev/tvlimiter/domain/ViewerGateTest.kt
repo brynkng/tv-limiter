@@ -15,6 +15,11 @@ class ViewerGateTest {
     }
 
     @Test
+    fun `one teen profile without a passkey is used without asking`() {
+        assertEquals(Gate.CountFor(teen.id), ViewerGate.decide(null, parentMode = false, listOf(teen), noPasskeys))
+    }
+
+    @Test
     fun `one profile with a passkey asks for it`() {
         assertEquals(Gate.ShowPicker, ViewerGate.decide(null, parentMode = false, listOf(kids)) { true })
         assertEquals(Gate.ShowPicker, ViewerGate.decide(null, parentMode = false, listOf(teen)) { true })
