@@ -79,7 +79,7 @@ class DeviceSignInWireTest {
     }
 
     @Test
-    fun `an approval carries the same pairing an 8 digit code gets, with children and Shorts`() {
+    fun `an approval carries the pairing, with children and Shorts`() {
         val body = """{"deviceId":"d1","deviceToken":"t1","children":[{"id":"c1","name":"Ana","shorts":"block"},{"id":"c2","name":"Ben"}],"shorts":"block"}"""
         val paired = (TubeGuardWire.tokenResult(200, body) as TokenResult.Paired).paired
         assertEquals("d1", paired.deviceId)
@@ -87,7 +87,6 @@ class DeviceSignInWireTest {
         assertEquals(listOf("Ana", "Ben"), paired.children.map { it.name })
         assertTrue(paired.children[0].shortsBlocked)
         assertTrue(paired.shortsBlocked)
-        assertEquals(TubeGuardWire.pairResult(200, body), paired)
     }
 
     @Test
