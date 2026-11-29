@@ -104,4 +104,23 @@ class SettingsSyncWireTest {
         assertNull(TubeGuardWire.syncReply("""{"rev":1}"""))
         assertNull(TubeGuardWire.syncReply("""{"rev":-1,"changes":[]}"""))
     }
+
+    @Test
+    fun `a reply's web passkey is read, and one of the wrong shape is left out`() {
+        val salt = "000102030405060708090a0b0c0d0e0f"
+        val hash = "6ab003d751ea24fd7958f31d4f8fbbc8b397ef679db7ebf35de74f82ccb603b3"
+        val good = TubeGuardWire.syncReply("""{"rev":3,"changes":[],"passkey":{"id":"p1","salt":"$salt","hash":"$hash","iterations":10000}}""")!!
+        org.junit.Assert.assertEquals(WebPasskey("p1", salt, hash, 10_000), good.passkey)
+        val bad = TubeGuardWire.syncReply("""{"rev":3,"changes":[],"passkey":{"id":"p1","salt":"$salt","hash":"$hash","iterations":"lots"}}""")!!
+        org.junit.Assert.assertNull(bad.passkey)
+        org.junit.Assert.assertNull(TubeGuardWire.syncReply("""{"rev":3,"changes":[]}""")!!.passkey)
+    }
+
+    @Test
+    fun `the sync body says which web passkey the TV saved, only when it saved one`() {
+        val with = kotlinx.serialization.json.Json.parseToJsonElement(TubeGuardWire.syncBody(1, true, emptyList(), null, "p1")).jsonObject
+        org.junit.Assert.assertEquals("p1", with["passkeyApplied"]!!.jsonPrimitive.content)
+        val without = kotlinx.serialization.json.Json.parseToJsonElement(TubeGuardWire.syncBody(1, true, emptyList())).jsonObject
+        org.junit.Assert.assertNull(without["passkeyApplied"])
+    }
 }

@@ -51,6 +51,9 @@ class PinGuard(
 
     fun setPin(pin: String) = store.save(hasher.create(pin))
 
+    /** Saves a passkey set elsewhere (the TubeGuard app), clearing any wrong tries and lockout. */
+    fun replaceRecord(record: PinRecord) = store.save(record.copy(failures = 0, lockStartedAt = null))
+
     /** Removes the PIN. Only a young child's profile, where a passkey is optional, offers this. */
     fun clearPin() = store.clear()
 

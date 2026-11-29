@@ -16,6 +16,10 @@ data class SettingsSyncFile(
     val appsKey: String? = null,
     /** Wall clock time of the last sync that went through, for "Last saved" in Settings. */
     val lastSyncedAtMs: Long? = null,
+    /** The id of the web passkey change this TV saved, told to the account on the next sync and then dropped. */
+    val passkeyApplied: String? = null,
+    /** Wall clock time a web passkey change was saved, until Settings has shown its notice once. */
+    val passkeyNoticeAtMs: Long? = null,
 )
 
 /** settings-sync.json. Cleared when the TV signs out or is removed, so a later sign-in starts with a fresh upload. */
@@ -31,6 +35,14 @@ class SettingsSyncRepository(private val store: JsonFileStore<SettingsSyncFile>)
     }
 
     fun clear() = save(SettingsSyncFile())
+
+    /** When the parent passkey was last changed from the TubeGuard app, once: the notice is cleared as it is read. */
+    fun takePasskeyNotice(): Long? = synchronized(lock) {
+        val file = current()
+        val at = file.passkeyNoticeAtMs ?: return null
+        save(file.copy(passkeyNoticeAtMs = null))
+        at
+    }
 
     companion object {
         @Volatile private var instance: SettingsSyncRepository? = null

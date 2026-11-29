@@ -2,6 +2,7 @@ package dev.tvlimiter.data
 
 import dev.tvlimiter.domain.InstalledApp
 import dev.tvlimiter.domain.Limit
+import dev.tvlimiter.domain.PinRecord
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.SettingsChange
 import dev.tvlimiter.domain.SettingsSnapshot
@@ -30,6 +31,9 @@ interface LocalSettings {
 
     /** Whether a parent passkey is set. The passkey itself never leaves the TV. */
     fun passkeySet(): Boolean
+
+    /** Saves a parent passkey set in the TubeGuard app, as a fresh record with no lockout. */
+    fun replacePasskey(record: PinRecord)
 
     /** The apps a parent could set a limit for. */
     fun apps(): List<InstalledApp>
@@ -69,7 +73,7 @@ class SettingsSyncer(
         val apps = local.apps().sortedBy { it.packageName }
         val appsKey = appsKey(apps)
         val sendApps = appsKey != saved.appsKey
-        val body = TubeGuardWire.syncBody(saved.lastRev, local.passkeySet(), changes, if (sendApps) apps else null)
+        val body = TubeGuardWire.syncBody(saved.lastRev, local.passkeySet(), changes, if (sendApps) apps else null, saved.passkeyApplied)
         val reply = try {
             transport.post(TubeGuardWire.SETTINGS_SYNC, deviceToken, body)
         } catch (e: IOException) {
@@ -85,12 +89,20 @@ class SettingsSyncer(
         // Read again: a parent may have changed something on the TV while the request was out.
         val plan = SettingsSync.plan(captured, capture(), answer.changes)
         plan.apply.forEach(::applyChange)
+        // A new parent passkey from the TubeGuard app. One the TV already saved and told the account about is not
+        // saved again, so a reply that crossed with that news can't reset a lockout.
+        val passkey = answer.passkey?.takeIf { it.id != saved.passkeyApplied }
+        passkey?.let { local.replacePasskey(it.toRecord()) }
+        val now = wallClockMs()
         state.save(
             saved.copy(
                 lastRev = answer.rev,
                 base = plan.base,
                 appsKey = if (sendApps) appsKey else saved.appsKey,
-                lastSyncedAtMs = wallClockMs(),
+                lastSyncedAtMs = now,
+                // Told once: kept until a reply no longer carries that change.
+                passkeyApplied = passkey?.id ?: saved.passkeyApplied?.takeIf { answer.passkey?.id == it },
+                passkeyNoticeAtMs = if (passkey != null) now else state.current().passkeyNoticeAtMs,
             ),
         )
         return SyncResult.Synced(answer.rev, plan.apply.size)

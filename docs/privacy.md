@@ -33,6 +33,7 @@ Once connected, TV Limiter sends TubeGuard:
 - With each check-in, and once a new day starts, how long YouTube was on today and yesterday for each child, and how much of that time was ads.
 - While signed in, the TV's profiles (the children's names on the TV and their age bands), its limits, the names of its apps, and whether a parent passkey is set, so a parent can change limits from the parent app.
 - When pairing, the TV's name (as set in its settings) and time zone.
+- If a parent sets a new parent passkey in the TubeGuard parent app, the TV receives a salted hash of it (never the passkey) and tells TubeGuard once it saved it. The TV never sends its own passkey or its hash.
 
 TV Limiter keeps the videos it was told to block on the TV for 24 hours, so a replay is covered at once. It does not send the passkey or its hash, screen time for other apps, or anything watched in other apps. TubeGuard's own privacy notice explains how it rates videos and how long it keeps watch history (30 days). Before signing in, the TV shows a screen that lists what it will send, and nothing is sent unless a parent chooses **Agree and sign in**. Signing out forgets that choice, so the next sign-in asks again. While connected, the TV shows an ongoing notice saying it is monitored by your family's TubeGuard parent app, and the same line is shown on TV Limiter's own screens: the settings screen, the "who's watching" screen and the block screens. Signing out of TubeGuard in TV Limiter's settings, or removing the TV in the TubeGuard parent app, stops all reporting.
 
