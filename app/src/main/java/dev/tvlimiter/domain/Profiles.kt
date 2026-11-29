@@ -4,12 +4,12 @@ import java.io.File
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
-/** Rough age groups. Only young children may skip the passkey. */
+/** Rough age groups. A passkey is up to the parent at every age. */
 @Serializable
-enum class AgeBand(val label: String, val passkeyOptional: Boolean) {
-    YOUNG("Young (about 6)", passkeyOptional = true),
-    OLDER("Older (about 10)", passkeyOptional = false),
-    TEEN("Teen (about 13)", passkeyOptional = false),
+enum class AgeBand(val label: String) {
+    YOUNG("Young (about 6)"),
+    OLDER("Older (about 10)"),
+    TEEN("Teen (about 13)"),
 }
 
 @Serializable
@@ -26,11 +26,11 @@ data class Profile(
         require(Profiles.isValidId(id)) { "Bad profile id: $id" }
     }
 
-    /** A young child without a passkey starts watching at once. Everyone else enters theirs. */
-    fun startsWithoutPasskey(hasPasskey: Boolean): Boolean = band.passkeyOptional && !hasPasskey
-
-    /** True when this profile can't be picked until a parent sets its passkey. */
-    fun needsPasskey(hasPasskey: Boolean): Boolean = !band.passkeyOptional && !hasPasskey
+    /**
+     * A child without a passkey starts watching at once, at any age. A parent who wants to stop
+     * one child picking another's limits sets a passkey on that profile.
+     */
+    fun startsWithoutPasskey(hasPasskey: Boolean): Boolean = !hasPasskey
 
     /** "Leo's", or "Kids'" for a name ending in s. */
     val possessive: String get() = if (name.endsWith("s", ignoreCase = true)) "$name'" else "$name's"
