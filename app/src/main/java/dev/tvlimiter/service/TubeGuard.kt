@@ -16,6 +16,10 @@ import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.ReportQueueRepository
 import dev.tvlimiter.data.ReportUploader
+import dev.tvlimiter.data.RepositorySettings
+import dev.tvlimiter.data.SettingsSyncRepository
+import dev.tvlimiter.data.SettingsSyncer
+import dev.tvlimiter.data.SyncResult
 import dev.tvlimiter.data.SpanUploader
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.TubeGuardTransport
@@ -304,7 +308,58 @@ object TubeGuard {
             else -> Unit
         }
         TrackingService.refreshNotice(context)
+        // Each check-in also brings the settings up to date, so a TV that is rarely on still catches up.
+        syncSettingsNow(context)
         true
+    }
+
+    // Settings sync --------------------------------------------------------------------------------------
+
+    private var settingsSyncer: SettingsSyncer? = null
+    private val settingsSyncQueued = AtomicBoolean(false)
+    @Volatile private var lastSettingsSyncMs = 0L
+
+    /**
+     * Brings the TV's settings and the account's copy up to date, on the worker thread. Safe to call from any thread
+     * and often: a sync already waiting to run covers this call too.
+     */
+    fun syncSettings(context: Context) {
+        if (!isConnected(context)) return
+        if (!settingsSyncQueued.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        worker.execute {
+            settingsSyncQueued.set(false)
+            syncSettingsNow(app)
+        }
+    }
+
+    /** Called on each tracking tick while the screen is on: a sync every 2 minutes. Never waits on the network. */
+    fun syncSettingsIfDue(context: Context, nowElapsedMs: Long) {
+        if (nowElapsedMs - lastSettingsSyncMs < SETTINGS_SYNC_EVERY_MS && lastSettingsSyncMs != 0L) return
+        lastSettingsSyncMs = nowElapsedMs
+        syncSettings(context)
+    }
+
+    /** Runs on the worker thread (or a job's own thread). A failure is left for the next sync, which sends the same changes. */
+    internal fun syncSettingsNow(context: Context): SyncResult = synchronized(this) {
+        if (!isConnected(context)) return SyncResult.NotSignedIn
+        lastSettingsSyncMs = SystemClock.elapsedRealtime()
+        val link = TubeGuardLinkRepository.get(context)
+        val syncer = settingsSyncer ?: SettingsSyncer(
+            state = SettingsSyncRepository.get(context),
+            local = RepositorySettings(context),
+            transport = transport,
+            token = { link.current().deviceToken },
+        ).also { settingsSyncer = it }
+        val result = try {
+            syncer.sync()
+        } catch (e: Exception) {
+            // A disk problem or similar. The base is saved only after everything applied, so the next sync tries again.
+            Log.w(TAG, "Settings sync failed: ${e.javaClass.simpleName}")
+            SyncResult.Failed
+        }
+        if (result == SyncResult.Disconnected) removedByParent(context)
+        result
     }
 
     /** The name the TV's owner gave it in its settings ("Living Room TV"), or a plain one when it has none. */
@@ -346,6 +401,8 @@ object TubeGuard {
         // Reports queued under an earlier pairing belong to that family.
         spanUploader?.clear()
         ReportQueueRepository.get(app).clear()
+        // A new sign-in starts the account's copy of the settings from what this TV has now.
+        SettingsSyncRepository.get(app).clear()
         TubeGuardLinkRepository.get(app).connect(paired.deviceId, paired.deviceToken, paired.children, paired.shortsBlocked)
         ProfilesRepository.get(app).autoLink(paired.children)
         schedule(app)
@@ -369,6 +426,8 @@ object TubeGuard {
             }
         }
         TubeGuardLinkRepository.get(app).forget()
+        // Only the record of what the account had. Every limit, profile and passkey stays on the TV.
+        SettingsSyncRepository.get(app).clear()
         spanUploader?.clear()
         ReportQueueRepository.get(app).clear()
         BlockCacheRepository.get(app).save(emptyList())
@@ -380,6 +439,8 @@ object TubeGuard {
     private fun removedByParent(context: Context) {
         spanUploader?.clear()
         TubeGuardLinkRepository.get(context).markDisconnected()
+        // The account's copy is gone. The TV keeps its own settings and keeps enforcing them.
+        SettingsSyncRepository.get(context).clear()
         ReportQueueRepository.get(context).clear()
         BlockCacheRepository.get(context).save(emptyList())
         cancelJobs(context)
@@ -435,4 +496,5 @@ object TubeGuard {
     private fun jobService(context: Context) = ComponentName(context, TubeGuardJobService::class.java)
 
     private const val RETRY_AFTER_ERROR_MS = 5 * 60_000L
+    private const val SETTINGS_SYNC_EVERY_MS = 2 * 60_000L
 }

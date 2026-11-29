@@ -14,6 +14,7 @@ import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.OnboardingRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
+import dev.tvlimiter.data.SettingsSyncRepository
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.FirstRun
@@ -59,6 +60,12 @@ class SettingsActivity : GuardedActivity() {
             // A damaged passkey file goes to the passkey gate, which explains it, never to setup.
             FirstStep.PASSKEY_GATE -> super.unlockIntent()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A parent leaving Settings may have changed a limit or a profile here. Send it now rather than in 2 minutes.
+        TubeGuard.syncSettings(this)
     }
 
     override fun onUnlockedResume() {
@@ -229,6 +236,10 @@ class SettingsActivity : GuardedActivity() {
         text.addView(label(status, sizeSp = 15f, colorId = if (warn) R.color.warn else R.color.muted))
         if (link.isConnected) {
             text.addView(label("Nothing is reported while parent mode is on.", sizeSp = 15f, colorId = R.color.muted))
+            val synced = SettingsSyncRepository.get(this).current().lastSyncedAtMs
+            text.addView(
+                label("${SyncNotice.KEPT} ${SyncNotice.lastSaved(synced, System.currentTimeMillis())}", sizeSp = 15f, colorId = R.color.muted),
+            )
         }
         row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         if (link.isConnected) {
