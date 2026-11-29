@@ -43,7 +43,7 @@ data class QueuedReport(
 @Serializable
 data class SentReport(val key: String, val watchEventId: String)
 
-/** What the TubeGuard backend sends back for a pairing request. */
+/** A TV TubeGuard has paired: what a parent's approval of a sign-in gives the TV. */
 sealed interface PairResult {
     data class Paired(
         val deviceId: String,
@@ -53,24 +53,6 @@ sealed interface PairResult {
     ) : PairResult {
         override fun toString() = "Paired(children=${children.size})"
     }
-
-    /** The digits don't match a code. */
-    data object InvalidCode : PairResult
-
-    /** The right code, but it was already used to pair a TV. */
-    data object CodeUsed : PairResult
-
-    /** The right code, but more than 15 minutes old. */
-    data object CodeExpired : PairResult
-
-    /** The backend stopped accepting this code after 5 wrong guesses at it. */
-    data object TooManyAttempts : PairResult
-
-    /** Too many tries from this network. */
-    data object RateLimited : PairResult
-
-    /** The TV could not reach TubeGuard, or it answered with an error. */
-    data object Unreachable : PairResult
 }
 
 /** What to do with a report, or a check-in, once the backend has answered. */
@@ -100,7 +82,6 @@ enum class UploadOutcome {
 
 /** The requests TV Limiter sends to TubeGuard. They carry what the contract needs and nothing else. */
 object TubeGuardWire {
-    const val PAIR = "/api/pair"
     const val HEARTBEAT = "/api/heartbeat"
     const val REPORTS = "/api/reports"
     const val DISCONNECT = "/api/device/disconnect"
@@ -136,15 +117,7 @@ object TubeGuardWire {
     /** Shown to the parent when YouTube gave a title but no channel, which the backend requires. */
     const val UNKNOWN_CHANNEL = "Unknown channel"
 
-    fun pairBody(code: String, deviceName: String, timeZone: String, appVersion: String): String = buildJsonObject {
-        put("code", code)
-        put("name", deviceName.trim().ifEmpty { "TV" }.take(MAX_NAME))
-        put("platform", "tv")
-        put("timeZone", timeZone)
-        put("appVersion", appVersion)
-    }.toString()
-
-    /** Asks TubeGuard to start signing this TV in. The same details pairing sends, without a code. */
+    /** Asks TubeGuard to start signing this TV in: the TV's name and what kind of device it is. */
     fun deviceAuthBody(deviceName: String, timeZone: String, appVersion: String): String = buildJsonObject {
         put("name", deviceName.trim().ifEmpty { "TV" }.take(MAX_NAME))
         put("platform", "tv")
@@ -213,18 +186,6 @@ object TubeGuardWire {
         spans = watch.spans,
         position = watch.positionSec,
     )
-
-    fun pairResult(status: Int, body: String): PairResult = when {
-        status == 201 || status == 200 -> parsePaired(body) ?: PairResult.Unreachable
-        status == 400 -> when (errorCode(body)) {
-            "code_used" -> PairResult.CodeUsed
-            "code_expired" -> PairResult.CodeExpired
-            "too_many_attempts" -> PairResult.TooManyAttempts
-            else -> PairResult.InvalidCode
-        }
-        status == 429 -> PairResult.RateLimited
-        else -> PairResult.Unreachable
-    }
 
     /**
      * The answer to [deviceAuthBody]. [nowMs] is the screen's clock when the answer came, so the code's expiry is

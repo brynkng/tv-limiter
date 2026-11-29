@@ -11,7 +11,7 @@ abstract class GuardedActivity : Activity() {
         super.onStart()
         SettingsUnlock.shared.onStarted()
         // A result from the PIN screen arrives after onStart, so don't open a second one meanwhile.
-        if (!awaitingUnlock && !SettingsUnlock.shared.isUnlocked) {
+        if (needsUnlock() && !awaitingUnlock && !SettingsUnlock.shared.isUnlocked) {
             awaitingUnlock = true
             @Suppress("DEPRECATION")
             startActivityForResult(unlockIntent(), REQUEST_UNLOCK)
@@ -20,7 +20,7 @@ abstract class GuardedActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (SettingsUnlock.shared.isUnlocked) onUnlockedResume()
+        if (SettingsUnlock.shared.isUnlocked || !needsUnlock()) onUnlockedResume()
     }
 
     override fun onStop() {
@@ -38,6 +38,12 @@ abstract class GuardedActivity : Activity() {
         awaitingUnlock = false
         if (resultCode != RESULT_OK) finish()
     }
+
+    /**
+     * False only where a screen may open before any passkey exists, which is TubeGuard sign-in started from the
+     * first-run welcome screen. Each screen that says false must check for itself that no passkey is set.
+     */
+    protected open fun needsUnlock(): Boolean = true
 
     /** The screen that unlocks settings. The main screen swaps in passkey setup when none exists yet. */
     protected open fun unlockIntent(): Intent = skeleton.into(Intent(this, PinGateActivity::class.java))

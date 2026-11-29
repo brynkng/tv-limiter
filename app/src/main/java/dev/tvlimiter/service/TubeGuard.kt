@@ -311,17 +311,6 @@ object TubeGuard {
     private fun deviceName(context: Context): String =
         Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: "Android TV (${Build.MODEL})"
 
-    /** Asks the backend to pair with [code]. The slow part: call it off the main thread. */
-    fun pair(context: Context, code: String): PairResult {
-        val body = TubeGuardWire.pairBody(code, deviceName(context), TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
-        val reply = try {
-            transport.post(TubeGuardWire.PAIR, null, body)
-        } catch (e: IOException) {
-            return PairResult.Unreachable
-        }
-        return TubeGuardWire.pairResult(reply.status, reply.body)
-    }
-
     /**
      * Asks TubeGuard for a sign-in code to show as a QR code. Slow: call it off the main thread, for example on
      * [screenWorker]. [nowMs] is the screen's elapsed clock, which the code's expiry is measured on.
@@ -339,7 +328,7 @@ object TubeGuard {
 
     /**
      * Asks TubeGuard whether a parent approved the sign-in request [deviceCode] belongs to. Slow: call it off the
-     * main thread. On [TokenResult.Paired] the caller saves the pairing with [connected], as an 8 digit code does.
+     * main thread. On [TokenResult.Paired] the caller saves the pairing with [connected].
      */
     fun pollSignIn(deviceCode: String): TokenResult {
         if (!enabled) return TokenResult.Unreachable

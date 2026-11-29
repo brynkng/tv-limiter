@@ -56,7 +56,7 @@ sealed interface TokenResult {
     /** A parent said "This isn't my TV". */
     data object Denied : TokenResult
 
-    /** A parent approved. The same answer an 8 digit pairing code gets, so the TV connects the same way. */
+    /** A parent approved. The backend answers as /api/pair does, so the TV connects the same way older builds did. */
     data class Paired(val paired: PairResult.Paired) : TokenResult
 
     data object RateLimited : TokenResult
