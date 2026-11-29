@@ -4,6 +4,7 @@ import dev.tvlimiter.domain.AgeBand
 import dev.tvlimiter.domain.InstalledApp
 import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.LimitScope
+import dev.tvlimiter.domain.PinRecord
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.Profiles
 import dev.tvlimiter.domain.TubeGuardWire
@@ -52,6 +53,11 @@ class SettingsSyncerTest {
             limits[profileId]?.removeAll { it.id == limitId }
         }
         override fun passkeySet() = passkey
+        val replaced = mutableListOf<PinRecord>()
+        override fun replacePasskey(record: PinRecord) {
+            replaced += record
+            passkey = true
+        }
         override fun apps() = apps
     }
 
@@ -205,5 +211,70 @@ class SettingsSyncerTest {
         syncer.sync()
         assertEquals("0", obj(transport.bodies[1])["sinceRev"]!!.jsonPrimitive.content)
         assertEquals(setOf("shared", "shared/tv"), sentChanges(1).toSet())
+    }
+
+    private val salt = "000102030405060708090a0b0c0d0e0f"
+    private val hash = "6ab003d751ea24fd7958f31d4f8fbbc8b397ef679db7ebf35de74f82ccb603b3"
+    private fun withPasskey(id: String) = """{"rev":2,"changes":[],"passkey":{"id":"$id","salt":"$salt","hash":"$hash","iterations":10000}}"""
+
+    @Test
+    fun `a web passkey is saved once, noted for Settings, and confirmed on the next sync`() {
+        transport.reply(200, withPasskey("p1"))
+        syncer.sync()
+        assertEquals(listOf(PinRecord(salt, hash, 10_000)), settings.replaced)
+        assertEquals(1_000L, stateRepo.current().passkeyNoticeAtMs)
+        assertNull(obj(transport.bodies[0])["passkeyApplied"])
+
+        // The account hasn't heard yet, so it sends it again: the TV says it has it and doesn't save it twice.
+        transport.reply(200, withPasskey("p1"))
+        syncer.sync()
+        assertEquals("p1", obj(transport.bodies[1])["passkeyApplied"]!!.jsonPrimitive.content)
+        assertEquals(1, settings.replaced.size)
+
+        // Once the account drops it, the TV stops mentioning it.
+        transport.reply(200, """{"rev":2,"changes":[]}""")
+        transport.reply(200, """{"rev":2,"changes":[]}""")
+        syncer.sync()
+        syncer.sync()
+        assertNull(obj(transport.bodies[3])["passkeyApplied"])
+    }
+
+    @Test
+    fun `Settings shows the passkey notice once`() {
+        transport.reply(200, withPasskey("p1"))
+        syncer.sync()
+        assertEquals(1_000L, stateRepo.takePasskeyNotice())
+        assertNull(stateRepo.takePasskeyNotice())
+        assertNull(state().current().passkeyNoticeAtMs)
+    }
+
+    @Test
+    fun `a newer web passkey after one was saved is saved too`() {
+        transport.reply(200, withPasskey("p1"))
+        transport.reply(200, withPasskey("p2"))
+        syncer.sync()
+        syncer.sync()
+        assertEquals(2, settings.replaced.size)
+        assertEquals("p1", obj(transport.bodies[1])["passkeyApplied"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a web passkey of the wrong shape is ignored and the TV keeps its own`() {
+        transport.reply(200, """{"rev":2,"changes":[],"passkey":{"id":"p1","salt":"00","hash":"$hash","iterations":10000}}""")
+        assertEquals(SyncResult.Synced(2, 0), syncer.sync())
+        assertTrue(settings.replaced.isEmpty())
+        assertNull(stateRepo.current().passkeyNoticeAtMs)
+    }
+
+    @Test
+    fun `the sync never sends a passkey or its hash`() {
+        transport.reply(200, withPasskey("p1"))
+        transport.reply(200, """{"rev":2,"changes":[]}""")
+        syncer.sync()
+        syncer.sync()
+        transport.bodies.forEach {
+            assertFalse(it.contains(hash))
+            assertFalse(it.contains(salt))
+        }
     }
 }

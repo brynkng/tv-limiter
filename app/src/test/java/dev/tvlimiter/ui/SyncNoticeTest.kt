@@ -25,4 +25,12 @@ class SyncNoticeTest {
         assertEquals("Last saved Nov 20 at 8:00 PM.", saved("2026-11-20T20:00:00-07:00[America/Denver]"))
         assertEquals("Last saved Dec 30, 2025 at 8:00 PM.", saved("2025-12-30T20:00:00-07:00[America/Denver]"))
     }
+
+    @Test
+    fun `the passkey notice names the day it was changed`() {
+        assertEquals(
+            "The parent passkey was changed in the TubeGuard app on Nov 27.",
+            SyncNotice.passkeyChanged(at("2026-11-27T20:00:00-07:00[America/Denver]"), zone, Locale.US),
+        )
+    }
 }
