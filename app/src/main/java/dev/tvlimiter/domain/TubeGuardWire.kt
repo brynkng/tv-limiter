@@ -3,6 +3,8 @@ package dev.tvlimiter.domain
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -87,6 +89,10 @@ object TubeGuardWire {
     const val DISCONNECT = "/api/device/disconnect"
     const val DEVICE_AUTH = "/api/device-auth"
     const val DEVICE_AUTH_TOKEN = "/api/device-auth/token"
+    const val SETTINGS_SYNC = "/api/device/settings/sync"
+
+    /** The settings sync body's version. The backend refuses any other. */
+    const val SETTINGS_SCHEMA_VERSION = 1
     private const val WATCHES = "/api/device/watches"
 
     /** A watch's outcome (GET), its approval request (POST) and the passkey's approval (POST). */
@@ -211,6 +217,78 @@ object TubeGuardWire {
         status == 429 -> TokenResult.RateLimited
         else -> TokenResult.Unreachable
     }
+
+    /**
+     * One settings sync: what changed on the TV since [sinceRev], whether a parent passkey is set (never the passkey
+     * or its hash), and the TV's apps when they changed since the last sync ([apps] null leaves them out).
+     */
+    fun syncBody(sinceRev: Long, passkeySet: Boolean, changes: List<SettingsChange>, apps: List<InstalledApp>? = null): String =
+        buildJsonObject {
+            put("schemaVersion", SETTINGS_SCHEMA_VERSION)
+            put("sinceRev", sinceRev)
+            put("passkeySet", passkeySet)
+            put("changes", JsonArray(changes.map(::changeJson)))
+            apps?.let { list ->
+                put("apps", JsonArray(list.filter { SettingsRules.isPackageName(it.packageName) }.map { buildJsonObject { put("packageName", it.packageName); put("label", it.label.take(MAX_APP_LABEL)) } }))
+            }
+        }.toString()
+
+    private fun changeJson(change: SettingsChange): JsonObject = buildJsonObject {
+        put("kind", change.kind.wire)
+        put("id", change.id)
+        when (change) {
+            is SettingsChange.ProfileSet -> put("body", syncJson.encodeToJsonElement(ProfileRecord.serializer(), change.record))
+            is SettingsChange.LimitSet -> put("body", syncJson.encodeToJsonElement(LimitRecord.serializer(), change.record))
+            is SettingsChange.ProfileRemoved, is SettingsChange.LimitRemoved -> put("body", JsonNull)
+        }
+    }
+
+    /**
+     * The backend's answer to a sync: its revision now and what changed there. Null when the answer can't be read,
+     * so the TV keeps its base and sends the same changes next time. A change the TV doesn't understand is left out.
+     */
+    fun syncReply(body: String): SyncReply? = try {
+        val root = Json.parseToJsonElement(body).jsonObject
+        val rev = root["rev"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+        val changes = root["changes"] as? JsonArray
+        if (rev == null || rev < 0 || changes == null) null else SyncReply(rev, changes.mapNotNull(::parseChange))
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun parseChange(element: JsonElement): SettingsChange? = try {
+        val obj = element.jsonObject
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull
+        val body = obj["body"]
+        val removed = body == null || body is JsonNull
+        when {
+            id == null -> null
+            obj["kind"]?.jsonPrimitive?.contentOrNull == "profile" ->
+                if (removed) {
+                    SettingsChange.ProfileRemoved(id)
+                } else {
+                    syncJson.decodeFromJsonElement(ProfileRecord.serializer(), body!!).takeIf { it.id == id }?.let { SettingsChange.ProfileSet(it) }
+                }
+            obj["kind"]?.jsonPrimitive?.contentOrNull == "limit" ->
+                if (removed) {
+                    SettingsChange.LimitRemoved(id)
+                } else {
+                    syncJson.decodeFromJsonElement(LimitRecord.serializer(), body!!).takeIf { it.recordId == id }?.let { SettingsChange.LimitSet(it) }
+                }
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Leaves out fields a newer backend adds, and writes nulls, which the backend's shapes carry. */
+    private val syncJson = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = true
+        encodeDefaults = true
+    }
+
+    private const val MAX_APP_LABEL = 100
 
     private fun parseStarted(body: String, nowMs: Long): Started? = try {
         val root = Json.parseToJsonElement(body).jsonObject
