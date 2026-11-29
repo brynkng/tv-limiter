@@ -67,6 +67,8 @@ data class Watch(
  *   is a Short. Each Short (its length and picture) is one watch, reported as soon as it has played that long and
  *   not when it ends, since Shorts play back to back. A video whose title arrives within that time is not a Short.
  * - Nothing that plays while [update] says the report is suppressed (parent mode, or not paired) counts.
+ * - Play under a shorter length than the video's (a mid-roll ad), and play before a longer length showed (pre-roll ads),
+ *   is ad time for the watch's profile, taken with [takeAdSeconds].
  * - What part of a video was played is kept as spans of seconds, from the player's position at each update.
  *   Only play while the item's length is the video's own length counts, so an ad's positions never do, and
  *   spans played under a shorter length are dropped once the real length shows. A pause, a jump back or a jump
@@ -111,6 +113,10 @@ class WatchTracker(private val rules: Rules = Rules()) {
 
         /** The length of the item that played at the last update. */
         var itemMs = 0L
+
+        /** The length taken as the video's own, and the play under it, which was an ad's if a longer length shows. */
+        var videoMs = 0L
+        var videoPlayedMs = 0L
         var longestMs = 0L
         var reported = false
         var reportedMs = 0L
@@ -137,9 +143,17 @@ class WatchTracker(private val rules: Rules = Rules()) {
     private var current: Open? = null
     private var lastUpdateMs: Long? = null
     private val pendingSpans = mutableListOf<SpanUpdate>()
+    private val adMsByProfile = mutableMapOf<String, Long>()
 
     /** The span updates that are due, once each. Call it after [update] and [finish]. */
     fun takeSpanUpdates(): List<SpanUpdate> = pendingSpans.toList().also { pendingSpans.clear() }
+
+    /** The whole seconds of ads played for each profile since the last call. A part second waits for the next. */
+    fun takeAdSeconds(): Map<String, Long> {
+        val out = adMsByProfile.mapValues { it.value / 1000 }.filterValues { it > 0 }
+        out.forEach { (profile, sec) -> adMsByProfile[profile] = adMsByProfile.getValue(profile) - sec * 1000 }
+        return out
+    }
 
     private fun setCurrent(next: Open?) {
         if (current !== next) current?.lastPositionMs = null
@@ -163,14 +177,14 @@ class WatchTracker(private val rules: Rules = Rules()) {
             val key = "short\u0000${seconds(short.lengthMs)}\u0000${art.key}"
             val watch = open.getOrPut(key) { Open(key, "", "", now, profileId, art) }
             watch.longestMs = maxOf(watch.longestMs, short.lengthMs)
-            watch.itemMs = short.lengthMs
+            noteLength(watch, short.lengthMs)
             watch.lastPlayedMs = now.elapsedMs
             setCurrent(watch)
         } else {
             val key = keyOf(video!!.title, video.channel)
             val watch = open.getOrPut(key) { Open(key, video.title.trim(), video.channel.trim(), now, profileId) }
             watch.longestMs = maxOf(watch.longestMs, video.lengthMs)
-            watch.itemMs = video.lengthMs
+            noteLength(watch, video.lengthMs)
             watch.lastPlayedMs = now.elapsedMs
             setCurrent(watch)
             recordPosition(watch, now.elapsedMs, video)
@@ -263,11 +277,27 @@ class WatchTracker(private val rules: Rules = Rules()) {
         if (spans != w.sentSpans) markSent(w, spans, w.lastPlayedMs)
     }
 
+    /** The item now playing is [lengthMs] long. A longer one than the video's makes the play so far an ad's. */
+    private fun noteLength(w: Open, lengthMs: Long) {
+        w.itemMs = lengthMs
+        if (lengthMs < w.videoMs + rules.correctionMs) return
+        addAd(w, w.videoPlayedMs)
+        w.videoMs = lengthMs
+        w.videoPlayedMs = 0
+    }
+
+    private fun addAd(w: Open, ms: Long) {
+        val profile = w.profileId ?: return
+        if (ms > 0) adMsByProfile[profile] = (adMsByProfile[profile] ?: 0) + ms
+    }
+
     private fun creditPlay(nowMs: Long) {
         val watch = current ?: return
         val since = lastUpdateMs ?: return
         val credit = (nowMs - since).coerceIn(0, rules.maxCreditMs)
         watch.playedMs += credit
+        // A shorter length than the video's is an ad inside it.
+        if (watch.itemMs < watch.videoMs - rules.correctionMs) addAd(watch, credit) else watch.videoPlayedMs += credit
         if (watch.itemMs >= rules.longMs) watch.longPlayedMs += credit
         watch.lastPlayedMs = nowMs
     }

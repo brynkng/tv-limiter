@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
+import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.ParentMode
 import dev.tvlimiter.domain.Playing
 import dev.tvlimiter.domain.Positions
@@ -73,6 +74,7 @@ open class WatchListener : NotificationListenerService() {
         if (TubeGuard.isConnected(this) && !ParentMode.shared.active) {
             tracker.finish(TubeGuard.now()).forEach { TubeGuard.submit(this, it) }
             tracker.takeSpanUpdates().forEach { TubeGuard.submitSpans(this, it) }
+            chargeAds()
         }
         TrackingService.refreshNotice(this)
         super.onListenerDisconnected()
@@ -102,12 +104,17 @@ open class WatchListener : NotificationListenerService() {
         val watches = tracker.update(TubeGuard.now(), playing, suppressed, if (suppressed) null else TubeGuard.activeProfileId(this))
         watches.forEach { TubeGuard.submit(this, it) }
         tracker.takeSpanUpdates().forEach { TubeGuard.submitSpans(this, it) }
+        chargeAds()
+        TubeGuard.noteDay(this)
         // A Short is known to be one only once the tracker has seen it play untitled; from then on a replay is covered at once.
         if (!suppressed) watches.filter { it.isShort }.forEach { w -> w.short?.let { TubeGuard.blocker(this).noteShort(VideoKey.ofShort(w.durationSec, it.key)) } }
         // A video already found over a limit is blocked as soon as it plays. Parent mode and an unpaired TV block nothing.
         if (!suppressed) TubeGuard.blocker(this).onPlaying(playing)
         TubeGuard.pollBlocks(this)
     }
+
+    /** Adds the ads played to each profile's day. The tracking service already counted them as YouTube time. */
+    private fun chargeAds() = tracker.takeAdSeconds().forEach { (profileId, seconds) -> UsageRepository.get(this, profileId).chargeAds(seconds) }
 
     /** Pauses YouTube. Its TV app takes pause and play from other apps but not stop, and "next" would start an unchecked video. */
     fun pauseYouTube() {

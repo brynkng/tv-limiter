@@ -19,6 +19,13 @@ object UsageLedger {
         )
     }
 
+    /** Adds seconds of YouTube ads. App and TV time are already charged by the tracking service. */
+    fun chargeAds(usage: DayUsage, seconds: Long, today: LocalDate): DayUsage {
+        val current = rollover(usage, today)
+        if (seconds <= 0) return current
+        return current.copy(adSeconds = current.adSeconds + seconds)
+    }
+
     fun grant(usage: DayUsage, limitId: String, choice: GrantChoice, today: LocalDate): DayUsage {
         val current = rollover(usage, today)
         val minutes = choice.minutes ?: return current.copy(restOfDayLimitIds = current.restOfDayLimitIds + limitId)

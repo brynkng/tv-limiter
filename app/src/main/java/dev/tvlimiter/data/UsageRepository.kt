@@ -31,6 +31,10 @@ class UsageRepository(
         save(UsageLedger.charge(current(), packageName, seconds, LocalDate.now(clock)))
     }
 
+    fun chargeAds(seconds: Long) = synchronized(lock) {
+        save(UsageLedger.chargeAds(current(), seconds, LocalDate.now(clock)))
+    }
+
     fun grant(limitId: String, choice: GrantChoice) = synchronized(lock) {
         save(UsageLedger.grant(current(), limitId, choice, LocalDate.now(clock)))
     }

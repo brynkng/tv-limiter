@@ -11,6 +11,7 @@ import android.util.Log
 import dev.tvlimiter.BuildConfig
 import dev.tvlimiter.data.BlockCacheRepository
 import dev.tvlimiter.data.FlushResult
+import dev.tvlimiter.data.HistoryRepository
 import dev.tvlimiter.data.HttpTransport
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
@@ -19,6 +20,9 @@ import dev.tvlimiter.data.ReportUploader
 import dev.tvlimiter.data.SpanUploader
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.TubeGuardTransport
+import dev.tvlimiter.data.UsageRepository
+import dev.tvlimiter.data.UsageUploader
+import dev.tvlimiter.domain.DayUsage
 import dev.tvlimiter.domain.Allowances
 import dev.tvlimiter.domain.BlockCache
 import dev.tvlimiter.domain.Fetch
@@ -42,6 +46,7 @@ import dev.tvlimiter.ui.ApproveResult
 import dev.tvlimiter.ui.AskResult
 import dev.tvlimiter.ui.PermissionStatus
 import java.io.IOException
+import java.time.LocalDate
 import java.util.TimeZone
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -65,6 +70,10 @@ object TubeGuard {
     private val transport: TubeGuardTransport by lazy { HttpTransport(BuildConfig.TUBEGUARD_URL) }
     private var uploader: ReportUploader? = null
     private var spanUploader: SpanUploader? = null
+    private var usageUploader: UsageUploader? = null
+
+    /** The local date the media listener last saw, to send the finished day's usage when it changes. */
+    @Volatile private var usageDay: String? = null
 
     fun now() = Moment(SystemClock.elapsedRealtime(), System.currentTimeMillis())
 
@@ -108,6 +117,58 @@ object TubeGuard {
             Log.w(TAG, "Sending what was played failed: ${e.javaClass.simpleName}")
         }
     }
+
+    // Daily usage ------------------------------------------------------------------------------------------
+
+    /** Sends yesterday's final usage once the date changes. Called every few seconds by the media listener. */
+    fun noteDay(context: Context) {
+        val today = LocalDate.now().toString()
+        val last = usageDay
+        usageDay = today
+        if (last == null || last == today || !isConnected(context)) return
+        val app = context.applicationContext
+        worker.execute { sendUsage(app) }
+    }
+
+    /**
+     * Queues today's and yesterday's YouTube and ad time for every profile, with each one's linked child or none,
+     * and sends it. Runs on the worker thread or a job's own thread. A failure schedules the retry job, whose
+     * check-in queues the usage again.
+     */
+    private fun sendUsage(context: Context): Unit = synchronized(this) {
+        if (!isConnected(context)) return
+        try {
+            val today = LocalDate.now()
+            val profiles = ProfilesRepository.get(context).profiles()
+            val children = TubeGuardLinkRepository.get(context).current().childList
+            val uploader = usageUploaderFor(context)
+            for (date in listOf(today.minusDays(1), today)) {
+                val key = date.toString()
+                val rows = profiles.map { profile ->
+                    val usage = if (date == today) {
+                        UsageRepository.get(context, profile.id).today()
+                    } else {
+                        HistoryRepository.get(context, profile.id).all().days.lastOrNull { it.date == key } ?: DayUsage(date = key)
+                    }
+                    TubeGuardWire.usageRow(usage, ProfileLinks.childIdFor(profile.id, profiles, children))
+                }
+                uploader.add(key, TubeGuardWire.usageBody(key, rows))
+            }
+            when (val result = uploader.flush()) {
+                is FlushResult.Retry -> scheduleRetry(context, result.afterMs)
+                FlushResult.Disconnected -> removedByParent(context)
+                FlushResult.Done -> Unit
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Sending the day's usage failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun usageUploaderFor(context: Context): UsageUploader = usageUploader ?: UsageUploader(
+        transport = transport,
+        token = { TubeGuardLinkRepository.get(context).current().deviceToken },
+        clockMs = SystemClock::elapsedRealtime,
+    ).also { usageUploader = it }
 
     /** The TubeGuard child linked to the profile that was active when a watch started, or null. */
     private fun linkedChildId(context: Context, profileId: String?): String? =
@@ -299,7 +360,8 @@ object TubeGuard {
         when (outcome) {
             UploadOutcome.Disconnected -> removedByParent(context)
             UploadOutcome.Retry -> return false
-            else -> Unit
+            UploadOutcome.Sent -> sendUsage(context)
+            UploadOutcome.Rejected -> Unit
         }
         TrackingService.refreshNotice(context)
         true
@@ -323,6 +385,7 @@ object TubeGuard {
         val app = context.applicationContext
         // Reports queued under an earlier pairing belong to that family.
         spanUploader?.clear()
+        usageUploader?.clear()
         ReportQueueRepository.get(app).clear()
         TubeGuardLinkRepository.get(app).connect(paired.deviceId, paired.deviceToken, paired.children, paired.shortsBlocked)
         ProfilesRepository.get(app).autoLink(paired.children)
@@ -348,6 +411,7 @@ object TubeGuard {
         }
         TubeGuardLinkRepository.get(app).forget()
         spanUploader?.clear()
+        usageUploader?.clear()
         ReportQueueRepository.get(app).clear()
         BlockCacheRepository.get(app).save(emptyList())
         cancelJobs(app)
@@ -357,6 +421,7 @@ object TubeGuard {
     /** The backend said 401: a parent removed this TV. Reporting stops until it is paired again. */
     private fun removedByParent(context: Context) {
         spanUploader?.clear()
+        usageUploader?.clear()
         TubeGuardLinkRepository.get(context).markDisconnected()
         ReportQueueRepository.get(context).clear()
         BlockCacheRepository.get(context).save(emptyList())

@@ -43,6 +43,9 @@ data class QueuedReport(
 @Serializable
 data class SentReport(val key: String, val watchEventId: String)
 
+/** One profile's YouTube time for a day, as the usage message carries it. [childId] is null when the profile has no linked child. */
+data class UsageRow(val childId: String?, val youtubeSec: Long, val adSec: Long)
+
 /** What the TubeGuard backend sends back for a pairing request. */
 sealed interface PairResult {
     data class Paired(
@@ -104,6 +107,9 @@ object TubeGuardWire {
     const val HEARTBEAT = "/api/heartbeat"
     const val REPORTS = "/api/reports"
     const val DISCONNECT = "/api/device/disconnect"
+
+    /** A day's YouTube and ad time per profile (POST). It replaces what the backend had for this TV and date. */
+    const val USAGE = "/api/device/usage"
     private const val WATCHES = "/api/device/watches"
 
     /** A watch's outcome (GET), its approval request (POST) and the passkey's approval (POST). */
@@ -145,6 +151,30 @@ object TubeGuardWire {
     fun heartbeatBody(listenerEnabled: Boolean, appVersion: String): String = buildJsonObject {
         put("listenerEnabled", listenerEnabled)
         put("appVersion", appVersion)
+    }.toString()
+
+    /** One profile's row for [usage]'s day: its time in the YouTube apps and the part of that which played ads. */
+    fun usageRow(usage: DayUsage, childId: String?) = UsageRow(
+        childId = childId,
+        youtubeSec = usage.secondsByPackage.filterKeys { YouTubePackages.isYouTube(it) }.values.sum(),
+        adSec = usage.adSeconds,
+    )
+
+    /** The day's usage for every profile on the TV, on the TV's own local [date] (YYYY-MM-DD). */
+    fun usageBody(date: String, rows: List<UsageRow>): String = buildJsonObject {
+        put("date", date)
+        put(
+            "profiles",
+            JsonArray(
+                rows.map {
+                    buildJsonObject {
+                        put("childId", it.childId)
+                        put("youtubeSec", it.youtubeSec)
+                        put("adSec", it.adSec)
+                    }
+                },
+            ),
+        )
     }.toString()
 
     /**

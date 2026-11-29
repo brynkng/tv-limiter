@@ -10,6 +10,8 @@ data class DayUsage(
     val tvSeconds: Long = 0,
     val grantMinutesByLimitId: Map<String, Int> = emptyMap(),
     val restOfDayLimitIds: Set<String> = emptySet(),
+    /** Of the YouTube time, the seconds that played ads. Counted by the media listener, not the tracking service. */
+    val adSeconds: Long = 0,
 ) {
     fun secondsFor(packageName: String): Long = secondsByPackage[packageName] ?: 0
 
