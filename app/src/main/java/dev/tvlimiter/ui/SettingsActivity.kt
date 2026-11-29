@@ -171,14 +171,9 @@ class SettingsActivity : GuardedActivity() {
             val item = focusRow { startActivity(ProfileEditorActivity.intent(this, profile.id)) }
             item.addView(label(profile.name, sizeSp = 20f, weight = Weight.MEDIUM), LinearLayout.LayoutParams(0, -2, 1f))
             item.addView(label(profile.band.label, sizeSp = 16f, colorId = R.color.muted), LinearLayout.LayoutParams(dp(240), -2))
-            val needs = profile.needsPasskey(hasPasskey)
-            val status = when {
-                needs -> "Needs a passkey"
-                hasPasskey -> "Passkey set"
-                else -> "No passkey needed"
-            }
+            val status = if (hasPasskey) "Passkey set" else "No passkey"
             item.addView(
-                label(status, sizeSp = 16f, colorId = if (needs) R.color.warn else R.color.muted).apply { gravity = Gravity.END },
+                label(status, sizeSp = 16f, colorId = R.color.muted).apply { gravity = Gravity.END },
                 LinearLayout.LayoutParams(dp(220), -2),
             )
             content.addView(item.fullWidth(this, top = 12))

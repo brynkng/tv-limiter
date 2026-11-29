@@ -148,15 +148,7 @@ class ProfileEditorActivity : GuardedActivity() {
         saveName()
         draftBand = band
         val profile = profile()
-        if (profile != null && profile.band != band) {
-            val updated = profile.copy(band = band)
-            ProfilesRepository.get(this).upsert(updated)
-            // An older child can't be picked without a passkey, so ask for one right away.
-            if (updated.needsPasskey(hasPasskey(updated.id))) {
-                startActivity(PinSetupActivity.profileIntent(this, updated.id, updated.name))
-                return
-            }
-        }
+        if (profile != null && profile.band != band) ProfilesRepository.get(this).upsert(profile.copy(band = band))
         build(focusTag = band.name)
     }
 
@@ -170,11 +162,7 @@ class ProfileEditorActivity : GuardedActivity() {
         val profile = ProfilesRepository.add(this, draftName, draftBand)
         profileId = profile.id
         intent.putExtra(EXTRA_PROFILE, profile.id)
-        if (profile.needsPasskey(hasPasskey(profile.id))) {
-            startActivity(PinSetupActivity.profileIntent(this, profile.id, profile.name))
-        } else {
-            build()
-        }
+        build()
     }
 
     private fun passkeyRow(profile: Profile) {
@@ -182,19 +170,19 @@ class ProfileEditorActivity : GuardedActivity() {
         val row = row().apply { clipChildren = false }
         val text = column()
         text.addView(label("Passkey", sizeSp = 20f, weight = Weight.MEDIUM))
-        val note = when {
-            profile.needsPasskey(has) -> "${profile.name} can't start watching until a passkey is set."
-            has -> "${profile.name} enters it to start watching."
-            else -> "Not needed. ${profile.name} starts watching with one press."
+        val note = if (has) {
+            "${profile.name} enters it to start watching."
+        } else {
+            "Not needed. ${profile.name} starts watching with one press. Set one if another child shouldn't use ${profile.possessive} limits."
         }
-        text.addView(label(note, sizeSp = 15f, colorId = if (profile.needsPasskey(has)) R.color.warn else R.color.muted))
+        text.addView(label(note, sizeSp = 15f, colorId = R.color.muted))
         row.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(24) })
         row.addView(
             tvButton(if (has) "Change passkey" else "Set a passkey") {
                 startActivity(PinSetupActivity.profileIntent(this, profile.id, profile.name))
-            }.margins(this, end = if (has && profile.band.passkeyOptional) 12 else 0),
+            }.margins(this, end = if (has) 12 else 0),
         )
-        if (has && profile.band.passkeyOptional) {
+        if (has) {
             row.addView(
                 tvButton("Remove passkey") {
                     PinRepository.guard(this, profile.id).clearPin()
