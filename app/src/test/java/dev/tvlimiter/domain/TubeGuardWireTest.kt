@@ -153,41 +153,20 @@ class TubeGuardWireTest {
     }
 
     @Test
-    fun `the pairing and check in bodies carry only what the contract needs`() {
-        val pair = obj(TubeGuardWire.pairBody("12345678", "Living room TV", "America/Denver", "1.2.0"))
-        assertEquals(setOf("code", "name", "platform", "timeZone", "appVersion"), pair.keys)
-        assertEquals("tv", pair["platform"]!!.jsonPrimitive.content)
+    fun `the check in body carries only what the contract needs`() {
         val beat = obj(TubeGuardWire.heartbeatBody(listenerEnabled = false, appVersion = "1.2.0"))
         assertEquals(setOf("listenerEnabled", "appVersion"), beat.keys)
         assertEquals("false", beat["listenerEnabled"]!!.jsonPrimitive.content)
     }
 
     @Test
-    fun `a blank device name falls back to TV`() {
-        assertEquals("TV", obj(TubeGuardWire.pairBody("12345678", "  ", "UTC", "1"))["name"]!!.jsonPrimitive.content)
-    }
-
-    @Test
     fun `a pairing success names the children and keeps the token`() {
-        val result = TubeGuardWire.pairResult(
-            201,
+        val result = TubeGuardWire.tokenResult(
+            200,
             """{"deviceId":"d1","deviceToken":"secret","children":[{"id":"c1","name":"Ana"},{"id":"c2","name":"Ben"}]}""",
         )
-        assertEquals(PairResult.Paired("d1", "secret", listOf(TubeGuardChild("c1", "Ana"), TubeGuardChild("c2", "Ben"))), result)
+        assertEquals(TokenResult.Paired(PairResult.Paired("d1", "secret", listOf(TubeGuardChild("c1", "Ana"), TubeGuardChild("c2", "Ben")))), result)
         assertFalse("the token must not show in logs", result.toString().contains("secret"))
-    }
-
-    @Test
-    fun `pairing errors map to what the screen says`() {
-        assertEquals(PairResult.InvalidCode, TubeGuardWire.pairResult(400, """{"error":"invalid_code"}"""))
-        assertEquals(PairResult.CodeUsed, TubeGuardWire.pairResult(400, """{"error":"code_used"}"""))
-        assertEquals(PairResult.CodeExpired, TubeGuardWire.pairResult(400, """{"error":"code_expired"}"""))
-        assertEquals(PairResult.TooManyAttempts, TubeGuardWire.pairResult(400, """{"error":"too_many_attempts"}"""))
-        assertEquals(PairResult.InvalidCode, TubeGuardWire.pairResult(400, "not json"))
-        assertEquals(PairResult.RateLimited, TubeGuardWire.pairResult(429, """{"error":"rate_limited"}"""))
-        assertEquals(PairResult.Unreachable, TubeGuardWire.pairResult(503, ""))
-        assertEquals(PairResult.Unreachable, TubeGuardWire.pairResult(201, "not json"))
-        assertEquals(PairResult.Unreachable, TubeGuardWire.pairResult(201, """{"deviceId":"d1"}"""))
     }
 
     @Test
@@ -246,8 +225,8 @@ class TubeGuardWireTest {
         assertEquals(true, TubeGuardWire.shortsBlocked(reply))
         assertEquals(false, TubeGuardWire.shortsBlocked("""{"shorts":"allow"}"""))
         assertEquals(null, TubeGuardWire.shortsBlocked("""{"serverTime":1}"""))
-        val paired = TubeGuardWire.pairResult(201, """{"deviceId":"d","deviceToken":"t","shorts":"block","children":[{"id":"c1","name":"Ana","shorts":"block"}]}""")
-        assertEquals(true, (paired as PairResult.Paired).shortsBlocked)
+        val paired = (TubeGuardWire.tokenResult(200, """{"deviceId":"d","deviceToken":"t","shorts":"block","children":[{"id":"c1","name":"Ana","shorts":"block"}]}""") as TokenResult.Paired).paired
+        assertEquals(true, paired.shortsBlocked)
         assertTrue(paired.children.single().shortsBlocked)
     }
 

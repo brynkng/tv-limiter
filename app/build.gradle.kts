@@ -90,8 +90,8 @@ android {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
-    // Draws the donation QR code; only the GitHub copy has one.
-    "githubImplementation"("com.google.zxing:core:3.5.3")
+    // Draws the QR codes: TubeGuard sign-in in every copy, and the donation link in the GitHub copy.
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }
 

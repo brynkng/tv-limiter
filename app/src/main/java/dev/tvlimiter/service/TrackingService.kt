@@ -124,6 +124,9 @@ class TrackingService : Service() {
             ParentMode.shared.end()
             Viewer.shared.end()
             Allowances.shared.clear()
+        } else {
+            // Every 2 minutes while the screen is on. It only queues the sync on TubeGuard's own thread.
+            TubeGuard.syncSettingsIfDue(this, SystemClock.elapsedRealtime())
         }
         val gate = gate()
         val counted = pkg != null && !exempt.isExempt(pkg)

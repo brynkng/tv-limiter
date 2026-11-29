@@ -3,6 +3,8 @@ package dev.tvlimiter.domain
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -46,7 +48,7 @@ data class SentReport(val key: String, val watchEventId: String)
 /** One profile's YouTube time for a day, as the usage message carries it. [childId] is null when the profile has no linked child. */
 data class UsageRow(val childId: String?, val youtubeSec: Long, val adSec: Long)
 
-/** What the TubeGuard backend sends back for a pairing request. */
+/** A TV TubeGuard has paired: what a parent's approval of a sign-in gives the TV. */
 sealed interface PairResult {
     data class Paired(
         val deviceId: String,
@@ -56,24 +58,6 @@ sealed interface PairResult {
     ) : PairResult {
         override fun toString() = "Paired(children=${children.size})"
     }
-
-    /** The digits don't match a code. */
-    data object InvalidCode : PairResult
-
-    /** The right code, but it was already used to pair a TV. */
-    data object CodeUsed : PairResult
-
-    /** The right code, but more than 15 minutes old. */
-    data object CodeExpired : PairResult
-
-    /** The backend stopped accepting this code after 5 wrong guesses at it. */
-    data object TooManyAttempts : PairResult
-
-    /** Too many tries from this network. */
-    data object RateLimited : PairResult
-
-    /** The TV could not reach TubeGuard, or it answered with an error. */
-    data object Unreachable : PairResult
 }
 
 /** What to do with a report, or a check-in, once the backend has answered. */
@@ -103,13 +87,18 @@ enum class UploadOutcome {
 
 /** The requests TV Limiter sends to TubeGuard. They carry what the contract needs and nothing else. */
 object TubeGuardWire {
-    const val PAIR = "/api/pair"
     const val HEARTBEAT = "/api/heartbeat"
     const val REPORTS = "/api/reports"
     const val DISCONNECT = "/api/device/disconnect"
 
     /** A day's YouTube and ad time per profile (POST). It replaces what the backend had for this TV and date. */
     const val USAGE = "/api/device/usage"
+    const val DEVICE_AUTH = "/api/device-auth"
+    const val DEVICE_AUTH_TOKEN = "/api/device-auth/token"
+    const val SETTINGS_SYNC = "/api/device/settings/sync"
+
+    /** The settings sync body's version. The backend refuses any other. */
+    const val SETTINGS_SCHEMA_VERSION = 1
     private const val WATCHES = "/api/device/watches"
 
     /** A watch's outcome (GET), its approval request (POST) and the passkey's approval (POST). */
@@ -140,12 +129,17 @@ object TubeGuardWire {
     /** Shown to the parent when YouTube gave a title but no channel, which the backend requires. */
     const val UNKNOWN_CHANNEL = "Unknown channel"
 
-    fun pairBody(code: String, deviceName: String, timeZone: String, appVersion: String): String = buildJsonObject {
-        put("code", code)
+    /** Asks TubeGuard to start signing this TV in: the TV's name and what kind of device it is. */
+    fun deviceAuthBody(deviceName: String, timeZone: String, appVersion: String): String = buildJsonObject {
         put("name", deviceName.trim().ifEmpty { "TV" }.take(MAX_NAME))
         put("platform", "tv")
         put("timeZone", timeZone)
         put("appVersion", appVersion)
+    }.toString()
+
+    /** Asks whether a parent approved the sign-in request [deviceCode] belongs to. */
+    fun deviceAuthTokenBody(deviceCode: String): String = buildJsonObject {
+        put("deviceCode", deviceCode)
     }.toString()
 
     fun heartbeatBody(listenerEnabled: Boolean, appVersion: String): String = buildJsonObject {
@@ -229,17 +223,139 @@ object TubeGuardWire {
         position = watch.positionSec,
     )
 
-    fun pairResult(status: Int, body: String): PairResult = when {
-        status == 201 || status == 200 -> parsePaired(body) ?: PairResult.Unreachable
-        status == 400 -> when (errorCode(body)) {
-            "code_used" -> PairResult.CodeUsed
-            "code_expired" -> PairResult.CodeExpired
-            "too_many_attempts" -> PairResult.TooManyAttempts
-            else -> PairResult.InvalidCode
-        }
-        status == 429 -> PairResult.RateLimited
-        else -> PairResult.Unreachable
+    /**
+     * The answer to [deviceAuthBody]. [nowMs] is the screen's clock when the answer came, so the code's expiry is
+     * on that clock. An answer with a code the TV can't show, or an address that isn't a web page, is treated as
+     * no answer, so the TV never puts something odd in its QR code.
+     */
+    fun startResult(status: Int, body: String, nowMs: Long): StartResult = when {
+        status == 200 || status == 201 -> parseStarted(body, nowMs) ?: StartResult.Unreachable
+        status == 429 -> StartResult.RateLimited
+        else -> StartResult.Unreachable
     }
+
+    /** The answer to [deviceAuthTokenBody]. The error names are RFC 8628's, which the backend uses. */
+    fun tokenResult(status: Int, body: String): TokenResult = when {
+        status == 200 || status == 201 -> parsePaired(body)?.let { TokenResult.Paired(it) } ?: TokenResult.Unreachable
+        status == 400 -> when (errorCode(body)) {
+            "authorization_pending" -> TokenResult.Pending
+            "slow_down" -> TokenResult.SlowDown
+            "expired_token" -> TokenResult.Expired
+            "access_denied" -> TokenResult.Denied
+            else -> TokenResult.Unreachable
+        }
+        status == 429 -> TokenResult.RateLimited
+        else -> TokenResult.Unreachable
+    }
+
+    /**
+     * One settings sync: what changed on the TV since [sinceRev], whether a parent passkey is set (never the passkey
+     * or its hash), and the TV's apps when they changed since the last sync ([apps] null leaves them out).
+     */
+    fun syncBody(sinceRev: Long, passkeySet: Boolean, changes: List<SettingsChange>, apps: List<InstalledApp>? = null): String =
+        buildJsonObject {
+            put("schemaVersion", SETTINGS_SCHEMA_VERSION)
+            put("sinceRev", sinceRev)
+            put("passkeySet", passkeySet)
+            put("changes", JsonArray(changes.map(::changeJson)))
+            apps?.let { list ->
+                put("apps", JsonArray(list.filter { SettingsRules.isPackageName(it.packageName) }.map { buildJsonObject { put("packageName", it.packageName); put("label", it.label.take(MAX_APP_LABEL)) } }))
+            }
+        }.toString()
+
+    private fun changeJson(change: SettingsChange): JsonObject = buildJsonObject {
+        put("kind", change.kind.wire)
+        put("id", change.id)
+        when (change) {
+            is SettingsChange.ProfileSet -> put("body", syncJson.encodeToJsonElement(ProfileRecord.serializer(), change.record))
+            is SettingsChange.LimitSet -> put("body", syncJson.encodeToJsonElement(LimitRecord.serializer(), change.record))
+            is SettingsChange.ProfileRemoved, is SettingsChange.LimitRemoved -> put("body", JsonNull)
+        }
+    }
+
+    /**
+     * The backend's answer to a sync: its revision now and what changed there. Null when the answer can't be read,
+     * so the TV keeps its base and sends the same changes next time. A change the TV doesn't understand is left out.
+     */
+    fun syncReply(body: String): SyncReply? = try {
+        val root = Json.parseToJsonElement(body).jsonObject
+        val rev = root["rev"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+        val changes = root["changes"] as? JsonArray
+        if (rev == null || rev < 0 || changes == null) null else SyncReply(rev, changes.mapNotNull(::parseChange))
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun parseChange(element: JsonElement): SettingsChange? = try {
+        val obj = element.jsonObject
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull
+        val body = obj["body"]
+        val removed = body == null || body is JsonNull
+        when {
+            id == null -> null
+            obj["kind"]?.jsonPrimitive?.contentOrNull == "profile" ->
+                if (removed) {
+                    SettingsChange.ProfileRemoved(id)
+                } else {
+                    syncJson.decodeFromJsonElement(ProfileRecord.serializer(), body!!).takeIf { it.id == id }?.let { SettingsChange.ProfileSet(it) }
+                }
+            obj["kind"]?.jsonPrimitive?.contentOrNull == "limit" ->
+                if (removed) {
+                    SettingsChange.LimitRemoved(id)
+                } else {
+                    syncJson.decodeFromJsonElement(LimitRecord.serializer(), body!!).takeIf { it.recordId == id }?.let { SettingsChange.LimitSet(it) }
+                }
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Leaves out fields a newer backend adds, and writes nulls, which the backend's shapes carry. */
+    private val syncJson = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = true
+        encodeDefaults = true
+    }
+
+    private const val MAX_APP_LABEL = 100
+
+    private fun parseStarted(body: String, nowMs: Long): Started? = try {
+        val root = Json.parseToJsonElement(body).jsonObject
+        fun text(key: String) = root[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+        fun seconds(key: String) = root[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+        val deviceCode = text("deviceCode")
+        val userCode = text("userCode")
+        val uri = text("verificationUri")
+        val uriComplete = text("verificationUriComplete")
+        val expiresIn = seconds("expiresIn")
+        // RFC 8628 says to wait 5 seconds when the answer gives no interval.
+        val interval = seconds("interval") ?: DEFAULT_INTERVAL_S
+        if (deviceCode == null || userCode == null || !DeviceSignIn.isCode(userCode) ||
+            uri == null || !isWebAddress(uri) || uriComplete == null || !isWebAddress(uriComplete) ||
+            expiresIn == null || expiresIn <= 0 || interval <= 0
+        ) {
+            null
+        } else {
+            Started(
+                deviceCode = deviceCode,
+                userCode = userCode,
+                uri = uri,
+                uriComplete = uriComplete,
+                expiresAtMs = nowMs + expiresIn * 1000,
+                intervalMs = interval.coerceAtMost(MAX_INTERVAL_S) * 1000,
+            )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun isWebAddress(uri: String) = uri.startsWith("https://") || uri.startsWith("http://")
+
+    private const val DEFAULT_INTERVAL_S = 5L
+
+    /** A bad answer can't leave the screen waiting forever between polls. */
+    private const val MAX_INTERVAL_S = 60L
 
     private fun errorCode(body: String): String? = try {
         Json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.contentOrNull

@@ -1,16 +1,10 @@
 package dev.tvlimiter.ui
 
 import android.app.Activity
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import dev.tvlimiter.BuildConfig
 import dev.tvlimiter.R
 
@@ -28,15 +22,8 @@ class DonateActivity : Activity() {
             ).apply { gravity = Gravity.CENTER },
             LinearLayout.LayoutParams(dp(640), -2).apply { topMargin = dp(12) },
         )
-        val size = dp(280)
-        content.addView(
-            ImageView(this).apply {
-                setImageDrawable(BitmapDrawable(resources, qr(BuildConfig.DONATE_URL, size)).apply { setFilterBitmap(false) })
-                background = rounded(R.color.text, radiusDp = 16)
-                setPadding(dp(12), dp(12), dp(12), dp(12))
-            },
-            LinearLayout.LayoutParams(size + dp(24), size + dp(24)).apply { topMargin = dp(28) },
-        )
+        val size = Qr.outerSize(this)
+        content.addView(Qr.view(this, BuildConfig.DONATE_URL), LinearLayout.LayoutParams(size, size).apply { topMargin = dp(28) })
         content.addView(label("venmo.com/u/bk.ceramics", sizeSp = 18f, weight = Weight.MEDIUM).margins(this, top = 16))
         content.addView(tvButton("Done") { finish() }.margins(this, top = 28))
         setContentView(
@@ -45,13 +32,5 @@ class DonateActivity : Activity() {
                 addView(content, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             },
         )
-    }
-
-    private fun qr(text: String, size: Int): Bitmap {
-        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 0))
-        val dark = color(R.color.bg)
-        val light = color(R.color.text)
-        val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) dark else light }
-        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
     }
 }
