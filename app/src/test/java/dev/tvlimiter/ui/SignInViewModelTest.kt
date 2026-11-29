@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SignInViewModelTest {
-    private val model = SignInViewModel()
+    private val model = SignInViewModel(consentNeeded = false)
     private var codes = 0
 
     private fun started(nowMs: Long, intervalMs: Long = 5_000, ttlMs: Long = 900_000): Started {
@@ -174,5 +174,37 @@ class SignInViewModelTest {
         model.polled(poll(5_000), TokenResult.Paired(paired), 5_000)
         model.tryAgain()
         assertEquals(SignInViewModel.Status.Connected::class, model.status::class)
+    }
+
+    @Test
+    fun `a TV that hasn't agreed shows the disclosure and asks TubeGuard nothing`() {
+        val waiting = SignInViewModel(consentNeeded = true)
+        assertEquals(SignInViewModel.Status.NeedsConsent, waiting.status)
+        listOf(0L, 1_000L, 60_000L, 3_600_000L).forEach { assertEquals(SignInViewModel.Step.Wait, waiting.tick(it)) }
+        assertEquals(SignInViewModel.Status.NeedsConsent, waiting.status)
+    }
+
+    @Test
+    fun `nothing gets past the disclosure without Agree`() {
+        val waiting = SignInViewModel(consentNeeded = true)
+        // Try again is not a way around it.
+        waiting.tryAgain()
+        assertEquals(SignInViewModel.Step.Wait, waiting.tick(0))
+        // Neither is an answer that arrives without a request: a code, or a pairing, is ignored.
+        waiting.started(started(0), 0)
+        waiting.polled("device1", TokenResult.Paired(paired), 0)
+        assertEquals(SignInViewModel.Status.NeedsConsent, waiting.status)
+        assertNull(waiting.nextPollAtMs)
+    }
+
+    @Test
+    fun `after Agree it asks for a code as usual`() {
+        val waiting = SignInViewModel(consentNeeded = true)
+        waiting.agreed()
+        assertEquals(SignInViewModel.Status.Starting, waiting.status)
+        assertEquals(SignInViewModel.Step.Start, waiting.tick(0))
+        // Agree again later changes nothing.
+        waiting.agreed()
+        assertEquals(SignInViewModel.Step.Wait, waiting.tick(100))
     }
 }
