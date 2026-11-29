@@ -35,6 +35,13 @@ class WhoViewModelTest {
     )
 
     @Test
+    fun `the picker lists each child, then the parent, and starts on the parent`() {
+        val model = model()
+        assertEquals(listOf(WhoChoice.Child(young), WhoChoice.Child(teen), WhoChoice.Parent), model.choices)
+        assertEquals(WhoChoice.Parent, model.startingChoice)
+    }
+
+    @Test
     fun `a young child without a passkey starts at once`() {
         val model = model()
         model.pick(WhoChoice.Child(young))
