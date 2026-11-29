@@ -30,6 +30,12 @@ class WhoViewModel(
     var choice: WhoChoice? = null
         private set
 
+    /** The tiles in order: one per child, then the Parent tile. */
+    val choices: List<WhoChoice> = profiles.map { WhoChoice.Child(it) } + WhoChoice.Parent
+
+    /** The tile that has the focus when the picker opens. Parent, so a parent can take over with one press. */
+    val startingChoice: WhoChoice = WhoChoice.Parent
+
     val title: String
         get() = when (val picked = choice) {
             null -> "Who's watching?"

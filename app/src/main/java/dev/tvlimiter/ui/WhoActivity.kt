@@ -28,7 +28,7 @@ class WhoActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var tiles: LinearLayout
     private lateinit var pad: PinPadView
-    private var firstTile: View? = null
+    private var startingTile: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +87,7 @@ class WhoActivity : Activity() {
         tiles.visibility = if (model.step == WhoStep.CHOOSE) View.VISIBLE else View.GONE
         pad.visibility = if (model.step == WhoStep.PIN) View.VISIBLE else View.GONE
         when (model.step) {
-            WhoStep.CHOOSE -> firstTile?.requestFocus()
+            WhoStep.CHOOSE -> startingTile?.requestFocus()
             WhoStep.PIN -> pad.open()
             WhoStep.DONE -> Unit
         }
@@ -126,9 +126,13 @@ class WhoActivity : Activity() {
     /** One tile per child, then the Parent tile, in rows of four, with Settings below. */
     private fun fillTiles() {
         tiles.removeAllViews()
-        val all = model.profiles.map { profile ->
-            tile(profile.name, profile.band.label) { pick(WhoChoice.Child(profile)) }
-        } + tile("Parent", "Turns off limits until the TV sleeps") { pick(WhoChoice.Parent) }
+        val byChoice = model.choices.associateWith { choice ->
+            when (choice) {
+                is WhoChoice.Child -> tile(choice.profile.name, choice.profile.band.label) { pick(choice) }
+                WhoChoice.Parent -> tile("Parent", "Turns off limits until the TV sleeps") { pick(choice) }
+            }
+        }
+        val all = byChoice.values.toList()
         all.chunked(COLUMNS).forEachIndexed { index, chunk ->
             val line = row().apply {
                 gravity = Gravity.CENTER
@@ -140,7 +144,7 @@ class WhoActivity : Activity() {
             }
             tiles.addView(line.margins(this, top = if (index == 0) 0 else 20))
         }
-        firstTile = all.firstOrNull()
+        startingTile = byChoice[model.startingChoice]
         tiles.addView(tvButton("Settings") { openSettings() }.margins(this, top = 36))
     }
 
