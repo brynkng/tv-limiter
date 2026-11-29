@@ -55,8 +55,11 @@ data class LimitRecord(
 @Serializable
 data class InstalledApp(val packageName: String, val label: String)
 
-/** The backend's answer to a settings sync: its revision now, and what changed in the account since the TV's last sync. */
-data class SyncReply(val rev: Long, val changes: List<SettingsChange>)
+/**
+ * The backend's answer to a settings sync: its revision now, what changed in the account since the TV's last sync,
+ * and a new parent passkey set in the TubeGuard app that the TV hasn't confirmed yet.
+ */
+data class SyncReply(val rev: Long, val changes: List<SettingsChange>, val passkey: WebPasskey? = null)
 
 /** A change to one record: saved with a new value, or removed. */
 sealed interface SettingsChange {

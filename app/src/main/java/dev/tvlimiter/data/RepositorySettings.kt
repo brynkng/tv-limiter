@@ -3,6 +3,7 @@ package dev.tvlimiter.data
 import android.content.Context
 import dev.tvlimiter.domain.InstalledApp
 import dev.tvlimiter.domain.Limit
+import dev.tvlimiter.domain.PinRecord
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.service.TrackingService
 import dev.tvlimiter.ui.AppPickerActivity
@@ -25,6 +26,8 @@ class RepositorySettings(context: Context) : LocalSettings {
     override fun deleteLimit(profileId: String, limitId: String) = LimitsRepository.get(app, profileId).delete(limitId)
 
     override fun passkeySet(): Boolean = PinRepository.guard(app).hasPin()
+
+    override fun replacePasskey(record: PinRecord) = PinRepository.guard(app).replaceRecord(record)
 
     /** Launchable apps with their names, leaving out TV Limiter and the home screen, which limits never count. */
     override fun apps(): List<InstalledApp> {

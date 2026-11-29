@@ -37,6 +37,9 @@ class SettingsActivity : GuardedActivity() {
     private lateinit var content: LinearLayout
     private var confirmSignOut = false
 
+    /** When a new parent passkey came from the TubeGuard app. Shown on this visit only, after the parent unlocked. */
+    private var passkeyNoticeAtMs: Long? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TrackingService.start(this)
@@ -70,6 +73,7 @@ class SettingsActivity : GuardedActivity() {
 
     override fun onUnlockedResume() {
         confirmSignOut = false
+        SettingsSyncRepository.get(this).takePasskeyNotice()?.let { passkeyNoticeAtMs = it }
         render()
     }
 
@@ -240,6 +244,7 @@ class SettingsActivity : GuardedActivity() {
             text.addView(
                 label("${SyncNotice.KEPT} ${SyncNotice.lastSaved(synced, System.currentTimeMillis())}", sizeSp = 15f, colorId = R.color.muted),
             )
+            passkeyNoticeAtMs?.let { text.addView(label(SyncNotice.passkeyChanged(it), sizeSp = 15f, colorId = R.color.warn)) }
         }
         row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         if (link.isConnected) {

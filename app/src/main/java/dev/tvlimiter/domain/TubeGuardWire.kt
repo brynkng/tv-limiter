@@ -250,13 +250,21 @@ object TubeGuardWire {
 
     /**
      * One settings sync: what changed on the TV since [sinceRev], whether a parent passkey is set (never the passkey
-     * or its hash), and the TV's apps when they changed since the last sync ([apps] null leaves them out).
+     * or its hash), the TV's apps when they changed since the last sync ([apps] null leaves them out), and the id of
+     * a web passkey change the TV saved ([passkeyApplied]), so the account can drop it.
      */
-    fun syncBody(sinceRev: Long, passkeySet: Boolean, changes: List<SettingsChange>, apps: List<InstalledApp>? = null): String =
+    fun syncBody(
+        sinceRev: Long,
+        passkeySet: Boolean,
+        changes: List<SettingsChange>,
+        apps: List<InstalledApp>? = null,
+        passkeyApplied: String? = null,
+    ): String =
         buildJsonObject {
             put("schemaVersion", SETTINGS_SCHEMA_VERSION)
             put("sinceRev", sinceRev)
             put("passkeySet", passkeySet)
+            passkeyApplied?.let { put("passkeyApplied", it) }
             put("changes", JsonArray(changes.map(::changeJson)))
             apps?.let { list ->
                 put("apps", JsonArray(list.filter { SettingsRules.isPackageName(it.packageName) }.map { buildJsonObject { put("packageName", it.packageName); put("label", it.label.take(MAX_APP_LABEL)) } }))
@@ -281,7 +289,20 @@ object TubeGuardWire {
         val root = Json.parseToJsonElement(body).jsonObject
         val rev = root["rev"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
         val changes = root["changes"] as? JsonArray
-        if (rev == null || rev < 0 || changes == null) null else SyncReply(rev, changes.mapNotNull(::parseChange))
+        if (rev == null || rev < 0 || changes == null) null else SyncReply(rev, changes.mapNotNull(::parseChange), parsePasskey(root["passkey"]))
+    } catch (e: Exception) {
+        null
+    }
+
+    /** A web passkey change, or null when there is none or it has the wrong shape (then the TV keeps its passkey). */
+    private fun parsePasskey(element: JsonElement?): WebPasskey? = try {
+        val obj = element as? JsonObject
+        if (obj == null) {
+            null
+        } else {
+            fun text(key: String) = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            PasskeyChange.validate(text("id"), text("salt"), text("hash"), (obj["iterations"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull())
+        }
     } catch (e: Exception) {
         null
     }
