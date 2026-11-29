@@ -30,6 +30,8 @@ import dev.tvlimiter.domain.PairResult
 import dev.tvlimiter.domain.ProfileLinks
 import dev.tvlimiter.domain.Shorts
 import dev.tvlimiter.domain.SpanUpdate
+import dev.tvlimiter.domain.StartResult
+import dev.tvlimiter.domain.TokenResult
 import dev.tvlimiter.domain.TubeGuardChild
 import dev.tvlimiter.domain.TubeGuardWire
 import dev.tvlimiter.domain.UploadOutcome
@@ -305,17 +307,48 @@ object TubeGuard {
         true
     }
 
+    /** The name the TV's owner gave it in its settings ("Living Room TV"), or a plain one when it has none. */
+    private fun deviceName(context: Context): String =
+        Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: "Android TV (${Build.MODEL})"
+
     /** Asks the backend to pair with [code]. The slow part: call it off the main thread. */
     fun pair(context: Context, code: String): PairResult {
-        // The name the TV's owner gave it in its settings ("Living Room TV"), or a plain one when it has none.
-        val name = Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: "Android TV (${Build.MODEL})"
-        val body = TubeGuardWire.pairBody(code, name, TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
+        val body = TubeGuardWire.pairBody(code, deviceName(context), TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
         val reply = try {
             transport.post(TubeGuardWire.PAIR, null, body)
         } catch (e: IOException) {
             return PairResult.Unreachable
         }
         return TubeGuardWire.pairResult(reply.status, reply.body)
+    }
+
+    /**
+     * Asks TubeGuard for a sign-in code to show as a QR code. Slow: call it off the main thread, for example on
+     * [screenWorker]. [nowMs] is the screen's elapsed clock, which the code's expiry is measured on.
+     */
+    fun startSignIn(context: Context, nowMs: Long): StartResult {
+        if (!enabled) return StartResult.Unreachable
+        val body = TubeGuardWire.deviceAuthBody(deviceName(context), TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
+        val reply = try {
+            transport.post(TubeGuardWire.DEVICE_AUTH, null, body)
+        } catch (e: IOException) {
+            return StartResult.Unreachable
+        }
+        return TubeGuardWire.startResult(reply.status, reply.body, nowMs)
+    }
+
+    /**
+     * Asks TubeGuard whether a parent approved the sign-in request [deviceCode] belongs to. Slow: call it off the
+     * main thread. On [TokenResult.Paired] the caller saves the pairing with [connected], as an 8 digit code does.
+     */
+    fun pollSignIn(deviceCode: String): TokenResult {
+        if (!enabled) return TokenResult.Unreachable
+        val reply = try {
+            transport.post(TubeGuardWire.DEVICE_AUTH_TOKEN, null, TubeGuardWire.deviceAuthTokenBody(deviceCode))
+        } catch (e: IOException) {
+            return TokenResult.Unreachable
+        }
+        return TubeGuardWire.tokenResult(reply.status, reply.body)
     }
 
     /** Saves a new pairing and starts the check-ins. */

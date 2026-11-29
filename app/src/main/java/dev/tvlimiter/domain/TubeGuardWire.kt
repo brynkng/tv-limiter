@@ -104,6 +104,8 @@ object TubeGuardWire {
     const val HEARTBEAT = "/api/heartbeat"
     const val REPORTS = "/api/reports"
     const val DISCONNECT = "/api/device/disconnect"
+    const val DEVICE_AUTH = "/api/device-auth"
+    const val DEVICE_AUTH_TOKEN = "/api/device-auth/token"
     private const val WATCHES = "/api/device/watches"
 
     /** A watch's outcome (GET), its approval request (POST) and the passkey's approval (POST). */
@@ -140,6 +142,19 @@ object TubeGuardWire {
         put("platform", "tv")
         put("timeZone", timeZone)
         put("appVersion", appVersion)
+    }.toString()
+
+    /** Asks TubeGuard to start signing this TV in. The same details pairing sends, without a code. */
+    fun deviceAuthBody(deviceName: String, timeZone: String, appVersion: String): String = buildJsonObject {
+        put("name", deviceName.trim().ifEmpty { "TV" }.take(MAX_NAME))
+        put("platform", "tv")
+        put("timeZone", timeZone)
+        put("appVersion", appVersion)
+    }.toString()
+
+    /** Asks whether a parent approved the sign-in request [deviceCode] belongs to. */
+    fun deviceAuthTokenBody(deviceCode: String): String = buildJsonObject {
+        put("deviceCode", deviceCode)
     }.toString()
 
     fun heartbeatBody(listenerEnabled: Boolean, appVersion: String): String = buildJsonObject {
@@ -210,6 +225,68 @@ object TubeGuardWire {
         status == 429 -> PairResult.RateLimited
         else -> PairResult.Unreachable
     }
+
+    /**
+     * The answer to [deviceAuthBody]. [nowMs] is the screen's clock when the answer came, so the code's expiry is
+     * on that clock. An answer with a code the TV can't show, or an address that isn't a web page, is treated as
+     * no answer, so the TV never puts something odd in its QR code.
+     */
+    fun startResult(status: Int, body: String, nowMs: Long): StartResult = when {
+        status == 200 || status == 201 -> parseStarted(body, nowMs) ?: StartResult.Unreachable
+        status == 429 -> StartResult.RateLimited
+        else -> StartResult.Unreachable
+    }
+
+    /** The answer to [deviceAuthTokenBody]. The error names are RFC 8628's, which the backend uses. */
+    fun tokenResult(status: Int, body: String): TokenResult = when {
+        status == 200 || status == 201 -> parsePaired(body)?.let { TokenResult.Paired(it) } ?: TokenResult.Unreachable
+        status == 400 -> when (errorCode(body)) {
+            "authorization_pending" -> TokenResult.Pending
+            "slow_down" -> TokenResult.SlowDown
+            "expired_token" -> TokenResult.Expired
+            "access_denied" -> TokenResult.Denied
+            else -> TokenResult.Unreachable
+        }
+        status == 429 -> TokenResult.RateLimited
+        else -> TokenResult.Unreachable
+    }
+
+    private fun parseStarted(body: String, nowMs: Long): Started? = try {
+        val root = Json.parseToJsonElement(body).jsonObject
+        fun text(key: String) = root[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+        fun seconds(key: String) = root[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+        val deviceCode = text("deviceCode")
+        val userCode = text("userCode")
+        val uri = text("verificationUri")
+        val uriComplete = text("verificationUriComplete")
+        val expiresIn = seconds("expiresIn")
+        // RFC 8628 says to wait 5 seconds when the answer gives no interval.
+        val interval = seconds("interval") ?: DEFAULT_INTERVAL_S
+        if (deviceCode == null || userCode == null || !DeviceSignIn.isCode(userCode) ||
+            uri == null || !isWebAddress(uri) || uriComplete == null || !isWebAddress(uriComplete) ||
+            expiresIn == null || expiresIn <= 0 || interval <= 0
+        ) {
+            null
+        } else {
+            Started(
+                deviceCode = deviceCode,
+                userCode = userCode,
+                uri = uri,
+                uriComplete = uriComplete,
+                expiresAtMs = nowMs + expiresIn * 1000,
+                intervalMs = interval.coerceAtMost(MAX_INTERVAL_S) * 1000,
+            )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun isWebAddress(uri: String) = uri.startsWith("https://") || uri.startsWith("http://")
+
+    private const val DEFAULT_INTERVAL_S = 5L
+
+    /** A bad answer can't leave the screen waiting forever between polls. */
+    private const val MAX_INTERVAL_S = 60L
 
     private fun errorCode(body: String): String? = try {
         Json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.contentOrNull

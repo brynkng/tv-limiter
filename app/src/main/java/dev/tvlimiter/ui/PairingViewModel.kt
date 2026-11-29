@@ -69,10 +69,6 @@ class PairingViewModel {
 
     companion object {
         /** "Ana", "Ana and Ben", "Ana, Ben and Cy". */
-        fun names(children: List<String>): String = when (children.size) {
-            0 -> "your family"
-            1 -> children[0]
-            else -> children.dropLast(1).joinToString(", ") + " and " + children.last()
-        }
+        fun names(children: List<String>): String = SignInViewModel.names(children)
     }
 }
