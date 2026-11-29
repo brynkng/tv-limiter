@@ -210,6 +210,7 @@ class VideoBlockActivity : Activity() {
             addView(choosePanel.also { it.margins(this@VideoBlockActivity, top = 36) })
             addView(pad.also { it.margins(this@VideoBlockActivity, top = 36) })
             addView(allowPanel.also { it.margins(this@VideoBlockActivity, top = 36) })
+            addMonitoredBanner(this, topDp = 36)
         }
         setContentView(
             FrameLayout(this).apply {

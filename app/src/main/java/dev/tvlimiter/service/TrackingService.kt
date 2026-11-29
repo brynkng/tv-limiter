@@ -26,12 +26,12 @@ import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.Gate
 import dev.tvlimiter.domain.LimitEvaluator
+import dev.tvlimiter.domain.MonitoredNotice
 import dev.tvlimiter.domain.Allowances
 import dev.tvlimiter.domain.ParentMode
 import dev.tvlimiter.domain.Viewer
 import dev.tvlimiter.domain.ViewerGate
 import dev.tvlimiter.ui.BlockActivity
-import dev.tvlimiter.ui.PermissionStatus
 import dev.tvlimiter.ui.WhoActivity
 
 /**
@@ -194,15 +194,15 @@ class TrackingService : Service() {
 
     companion object {
         /**
-         * The ongoing notification. While this TV is paired with TubeGuard and notification access is on, it also says
-         * the TV is monitored by the family's parent app, as Google Play's rules for monitoring apps ask.
+         * The ongoing notification. While this TV is signed in to TubeGuard, it also says the TV is monitored by the
+         * family's parent app, as Google Play's rules for monitoring apps ask. TV Limiter's own screens say it too.
          */
         private fun buildNotification(context: Context): Notification {
             val builder = Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_timer)
                 .setContentTitle(context.getString(R.string.tracking_notification))
                 .setOngoing(true)
-            if (TubeGuard.isConnected(context) && PermissionStatus.hasNotificationAccess(context)) {
+            if (MonitoredNotice.text(TubeGuard.isConnected(context)) != null) {
                 builder.setContentText(context.getString(R.string.monitored_notification))
             }
             return builder.build()

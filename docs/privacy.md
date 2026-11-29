@@ -1,6 +1,6 @@
 # TV Limiter privacy policy
 
-Last updated: November 26, 2026
+Last updated: November 29, 2026
 
 TV Limiter is a parental control app for Android TV. A parent uses it to set daily time limits for apps on the TV. This policy explains what the app records and where that information goes.
 
@@ -30,9 +30,11 @@ Once connected, TV Limiter sends TubeGuard:
 - For a YouTube Short (which has no title), its length and one small still picture of it, about 320 by 180 pixels. TubeGuard looks at that picture to rate the Short and deletes it as soon as it has done so. It is never kept after that, and a family on the free plan has its pictures discarded without being rated. Nothing else on the screen is ever captured or sent, and the picture is not sent for regular videos.
 - Every few hours, a check-in saying whether TV Limiter can still see what YouTube plays, and the app's version. TubeGuard answers with the names of the TV's children and whether each has Shorts turned off, so the TV can cover a Short right away.
 - While a video is being checked, or while the block screen is up, a request asking TubeGuard what it decided about that watch. If a child taps Ask a parent, a request to tell the family's parents about that video. If a parent allows a video with the passkey, a note that this video is allowed. The passkey itself stays on the TV.
+- With each check-in, and once a new day starts, how long YouTube was on today and yesterday for each child, and how much of that time was ads.
+- While signed in, the TV's profiles (the children's names on the TV and their age bands), its limits, the names of its apps, and whether a parent passkey is set, so a parent can change limits from the parent app.
 - When pairing, the TV's name (as set in its settings) and time zone.
 
-TV Limiter keeps the videos it was told to block on the TV for 24 hours, so a replay is covered at once. It does not send the passkey, your app limits, screen time for other apps, or anything about other apps. TubeGuard's own privacy notice explains how it rates videos and how long it keeps watch history (30 days). While connected, the TV shows an ongoing notice saying it is monitored by your family's TubeGuard parent app. Signing out of TubeGuard in TV Limiter's settings, or removing the TV in the TubeGuard parent app, stops all reporting.
+TV Limiter keeps the videos it was told to block on the TV for 24 hours, so a replay is covered at once. It does not send the passkey or its hash, screen time for other apps, or anything watched in other apps. TubeGuard's own privacy notice explains how it rates videos and how long it keeps watch history (30 days). Before signing in, the TV shows a screen that lists what it will send, and nothing is sent unless a parent chooses **Agree and sign in**. Signing out forgets that choice, so the next sign-in asks again. While connected, the TV shows an ongoing notice saying it is monitored by your family's TubeGuard parent app, and the same line is shown on TV Limiter's own screens: the settings screen, the "who's watching" screen and the block screens. Signing out of TubeGuard in TV Limiter's settings, or removing the TV in the TubeGuard parent app, stops all reporting.
 
 The app does not allow Android to back up its data, so it is not copied to a cloud backup either.
 

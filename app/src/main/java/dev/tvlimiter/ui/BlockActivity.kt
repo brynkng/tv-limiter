@@ -174,6 +174,7 @@ class BlockActivity : Activity() {
             addView(choosePanel.also { it.margins(this@BlockActivity, top = 44) })
             addView(pad.also { it.margins(this@BlockActivity, top = 44) })
             addView(grantPanel.also { it.margins(this@BlockActivity, top = 44) })
+            addMonitoredBanner(this, topDp = 36)
         }
         setContentView(
             FrameLayout(this).apply {

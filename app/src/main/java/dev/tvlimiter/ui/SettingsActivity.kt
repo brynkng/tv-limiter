@@ -86,6 +86,7 @@ class SettingsActivity : GuardedActivity() {
         content.addView(header.fullWidth(this))
         val whose = if (several) shown.possessive else "Your child's"
         content.addView(label("$whose screen time today", sizeSp = 18f, colorId = R.color.muted).margins(this, top = 2))
+        addMonitoredBanner(content, topDp = 12)
         if (several) profileChooser(profiles.profiles, shown)
 
         val usageRepo = UsageRepository.get(this, profileId)

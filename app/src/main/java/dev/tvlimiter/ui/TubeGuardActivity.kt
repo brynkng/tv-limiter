@@ -12,8 +12,11 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import dev.tvlimiter.R
+import dev.tvlimiter.data.ConsentRepository
 import dev.tvlimiter.data.PinRepository
+import dev.tvlimiter.domain.MonitoringConsent
 import dev.tvlimiter.domain.TokenResult
 import dev.tvlimiter.service.TrackingService
 import dev.tvlimiter.service.TubeGuard
@@ -23,9 +26,12 @@ import dev.tvlimiter.service.TubeGuard
  * approve this TV. The screen asks TubeGuard every few seconds, only while it is on screen, and connects on its
  * own once a parent approves. Behind the passkey like the other settings screens, except when the first-run
  * welcome screen opens it on a TV that has no passkey yet.
+ *
+ * Before any code is asked for, a TV that hasn't agreed to the current monitoring disclosure shows it, with
+ * Agree and Not now, as Google Play asks of monitoring apps.
  */
 class TubeGuardActivity : GuardedActivity() {
-    private val model = SignInViewModel()
+    private lateinit var model: SignInViewModel
     private val main = Handler(Looper.getMainLooper())
     private var resumed = false
     private var shown: SignInViewModel.Status? = null
@@ -41,6 +47,7 @@ class TubeGuardActivity : GuardedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        model = SignInViewModel(consentNeeded = ConsentRepository.get(this).needed())
         if (!TubeGuard.enabled) return finish()
         fromWelcome = intent.getBooleanExtra(EXTRA_FROM_WELCOME, false)
     }
@@ -95,6 +102,7 @@ class TubeGuardActivity : GuardedActivity() {
         if (status == shown) return
         shown = status
         when (status) {
+            SignInViewModel.Status.NeedsConsent -> showConsent()
             SignInViewModel.Status.Starting -> showMessage("Getting a code…", null)
             is SignInViewModel.Status.ShowingCode -> showCode(status)
             is SignInViewModel.Status.Connected -> showConnected(status)
@@ -103,6 +111,44 @@ class TubeGuardActivity : GuardedActivity() {
                 showMessage("The code ran out before anyone signed in. Get a new code to try again.", "Get a new code")
             is SignInViewModel.Status.Problem -> showMessage(status.message, "Try again")
         }
+    }
+
+    /** The prominent disclosure: what TubeGuard will receive, before anything is sent. */
+    private fun showConsent() {
+        val content = column(Gravity.CENTER_HORIZONTAL).apply {
+            setPadding(dp(64), dp(32), dp(64), dp(32))
+            clipChildren = false
+        }
+        setContentView(
+            ScrollView(this).apply {
+                setBackgroundColor(color(R.color.bg))
+                isFillViewport = true
+                clipChildren = false
+                addView(
+                    FrameLayout(this@TubeGuardActivity).apply { addView(content, FrameLayout.LayoutParams(dp(860), -2, Gravity.CENTER)) },
+                    FrameLayout.LayoutParams(-1, -2),
+                )
+            },
+        )
+        content.addView(label(MonitoringConsent.TITLE, sizeSp = 30f, bold = true).apply { gravity = Gravity.CENTER }.fullWidth(this))
+        content.addView(label(MonitoringConsent.INTRO, sizeSp = 17f).fullWidth(this, top = 16))
+        content.addView(label("TubeGuard will receive:", sizeSp = 17f, weight = Weight.MEDIUM).fullWidth(this, top = 16))
+        MonitoringConsent.SENT.forEach { line ->
+            content.addView(label("•  $line", sizeSp = 15f, colorId = R.color.muted).fullWidth(this, top = 6))
+        }
+        content.addView(label(MonitoringConsent.NOT_SENT, sizeSp = 15f, colorId = R.color.muted).fullWidth(this, top = 14))
+        content.addView(label(MonitoringConsent.CHANGE_YOUR_MIND, sizeSp = 15f, colorId = R.color.muted).fullWidth(this, top = 10))
+        val buttons = row()
+        val agree = tvButton(MonitoringConsent.AGREE) {
+            ConsentRepository.get(this).agree(System.currentTimeMillis())
+            model.agreed()
+            step()
+        }
+        buttons.addView(agree.margins(this, end = 16))
+        // Not now sends nothing: back to where the parent came from, which on the welcome screen means choosing again.
+        buttons.addView(tvButton(MonitoringConsent.NOT_NOW) { finish() })
+        content.addView(buttons.margins(this, top = 24))
+        agree.requestFocus()
     }
 
     private fun screen(): LinearLayout {

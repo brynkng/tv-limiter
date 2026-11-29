@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.util.Log
 import dev.tvlimiter.BuildConfig
 import dev.tvlimiter.data.BlockCacheRepository
+import dev.tvlimiter.data.ConsentRepository
 import dev.tvlimiter.data.FlushResult
 import dev.tvlimiter.data.HistoryRepository
 import dev.tvlimiter.data.HttpTransport
@@ -489,6 +490,8 @@ object TubeGuard {
             }
         }
         TubeGuardLinkRepository.get(app).forget()
+        // The next sign-in, maybe by another family, shows the disclosure again.
+        ConsentRepository.get(app).forget()
         // Only the record of what the account had. Every limit, profile and passkey stays on the TV.
         SettingsSyncRepository.get(app).clear()
         spanUploader?.clear()
@@ -504,6 +507,7 @@ object TubeGuard {
         spanUploader?.clear()
         usageUploader?.clear()
         TubeGuardLinkRepository.get(context).markDisconnected()
+        ConsentRepository.get(context).forget()
         // The account's copy is gone. The TV keeps its own settings and keeps enforcing them.
         SettingsSyncRepository.get(context).clear()
         ReportQueueRepository.get(context).clear()
