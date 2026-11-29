@@ -88,6 +88,7 @@ The owner wants the control that TVGuard-style apps provide: a daily allowance p
 - App groups sharing one budget. These fit the model as another scope value, but need their own picker UI.
 - Bedtime windows (a time-of-day lockout using the same weekday table).
 - One-time override codes and recovery codes (ideation I7), and a forgotten-PIN path. Until that exists, recovery means clearing the app's data through `adb`, which also clears the limits.
+- Fire TV support (deferred 2026-11-29). Fire OS 7 (Android 9) and Fire OS 8 (Android 11) devices will most likely run the app, but only with adb setup: Fire TV has no notification access screen, so access is granted with `adb shell cmd notification allow_listener`, and usage access and the overlay with the `appops` commands in the README. Not yet proven: whether the Fire TV YouTube app (`com.amazon.firetv.youtube`) puts the title and channel in its media session. Check it on a real stick with `adb shell dumpsys media_session` while a video plays before building anything. If that works, the build is about one to two days: on-screen adb steps in place of the "unsupported" notification access message, a check that the leanback setting doesn't hide the app, and device testing. The Amazon Appstore is unlikely to accept an app that needs adb, so it would ship as the sideloaded GitHub build. Vega OS devices (Fire TV Stick 4K Select, Stick HD 2026, 3rd gen Stick 4K, and every future stick) are a dead end: they run no Android apps and offer no way to read another app's playback.
 
 ### Assumptions
 
