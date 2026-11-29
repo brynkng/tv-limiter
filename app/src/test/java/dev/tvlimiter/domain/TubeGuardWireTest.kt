@@ -250,4 +250,23 @@ class TubeGuardWireTest {
         assertEquals(true, (paired as PairResult.Paired).shortsBlocked)
         assertTrue(paired.children.single().shortsBlocked)
     }
+
+    @Test
+    fun `a usage body carries the date and, per profile, its child or none, YouTube seconds and ad seconds`() {
+        val linked = DayUsage(
+            date = "2026-11-28",
+            secondsByPackage = mapOf("com.google.android.youtube.tv" to 600, "com.netflix.ninja" to 900),
+            tvSeconds = 1500,
+            adSeconds = 45,
+        )
+        val shared = DayUsage(date = "2026-11-28", secondsByPackage = mapOf("com.amazon.firetv.youtube" to 120), tvSeconds = 120)
+        val body = obj(TubeGuardWire.usageBody("2026-11-28", listOf(TubeGuardWire.usageRow(linked, "c1"), TubeGuardWire.usageRow(shared, null))))
+        assertEquals(setOf("date", "profiles"), body.keys)
+        assertEquals("2026-11-28", body["date"]!!.jsonPrimitive.content)
+        assertEquals(
+            """[{"childId":"c1","youtubeSec":600,"adSec":45},{"childId":null,"youtubeSec":120,"adSec":0}]""",
+            body["profiles"].toString(),
+        )
+        assertEquals("/api/device/usage", TubeGuardWire.USAGE)
+    }
 }

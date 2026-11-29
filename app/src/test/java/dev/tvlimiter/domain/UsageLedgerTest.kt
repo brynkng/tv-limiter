@@ -54,4 +54,13 @@ class UsageLedgerTest {
         assertTrue("app:a" !in usage.restOfDayLimitIds)
         assertEquals("+15 min", usage.addedTime("tv"))
     }
+
+    @Test
+    fun `ad seconds add up for the day without touching app or TV time`() {
+        val once = UsageLedger.chargeAds(DayUsage(date = day.toString(), tvSeconds = 100), 15, day)
+        val twice = UsageLedger.chargeAds(once, 30, day)
+        assertEquals(45L, twice.adSeconds)
+        assertEquals(100L, twice.tvSeconds)
+        assertEquals(10L, UsageLedger.chargeAds(twice, 10, day.plusDays(1)).adSeconds)
+    }
 }

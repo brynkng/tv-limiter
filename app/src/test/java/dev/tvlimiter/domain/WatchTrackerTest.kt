@@ -275,4 +275,44 @@ class WatchTrackerTest {
         at(100, null)
         assertEquals(null, reports.single().durationSec)
     }
+
+    /** Plays [lengthSec] long items under "Video A" from [from] to [to] for profile "kid", the player at [startSec] when it starts. */
+    private fun playFor(from: Int, to: Int, lengthSec: Long, startSec: Int = 0) {
+        var t = from
+        while (true) {
+            val playing = Playing("Video A", "Channel A", lengthSec * 1000, positionMs = (startSec + t - from) * 1000L)
+            reports += tracker.update(Moment(t * 1000L, 1_000_000_000L + t * 1000L), playing, profileId = "kid")
+            if (t == to) break
+            t = minOf(t + 3, to)
+        }
+    }
+
+    @Test
+    fun `a 15 second pre-roll ad then the video counts 15 ad seconds and none of it in the video's spans`() {
+        playFor(0, 15, lengthSec = 15)
+        playFor(15, 75, lengthSec = 600)
+        assertEquals(mapOf("kid" to 15L), tracker.takeAdSeconds())
+        tracker.finish(Moment(76_000, 1_000_076_000))
+        val spans = tracker.takeSpanUpdates().last().spans
+        assertEquals(listOf(Span(0, 60)), spans)
+        // Taken once.
+        assertEquals(emptyMap<String, Long>(), tracker.takeAdSeconds())
+    }
+
+    @Test
+    fun `a 30 second ad in the middle of a video counts 30 ad seconds`() {
+        playFor(0, 60, lengthSec = 600)
+        playFor(60, 90, lengthSec = 30)
+        playFor(90, 150, lengthSec = 600, startSec = 60)
+        assertEquals(mapOf("kid" to 30L), tracker.takeAdSeconds())
+    }
+
+    @Test
+    fun `a video with no ad counts no ad seconds, and play with no profile counts none`() {
+        playFor(0, 60, lengthSec = 600)
+        assertEquals(emptyMap<String, Long>(), tracker.takeAdSeconds())
+        play(200, 215, video("Video B", seconds = 15))
+        play(215, 260, video("Video B", seconds = 600))
+        assertEquals(emptyMap<String, Long>(), tracker.takeAdSeconds())
+    }
 }
