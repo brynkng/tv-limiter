@@ -12,9 +12,15 @@ import dev.tvlimiter.domain.TokenResult
  * The screen calls [tick] about once a second while it is showing, runs the step it asks for off the main
  * thread, and hands the answer back to [started] or [polled]. Every time is on the screen's own clock
  * (elapsed time), so changing the TV's clock can't keep a code alive.
+ *
+ * When [consentNeeded] is true the screen starts on the monitoring disclosure, and nothing is asked of TubeGuard
+ * until the parent agrees ([agreed]). There is no default, so a new caller has to decide.
  */
-class SignInViewModel(private val maxAutomaticCodes: Int = MAX_AUTOMATIC_CODES) {
+class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int = MAX_AUTOMATIC_CODES) {
     sealed interface Status {
+        /** Showing what TubeGuard will receive, with Agree and Not now. No code is asked for yet. */
+        data object NeedsConsent : Status
+
         /** Asking TubeGuard for a code. */
         data object Starting : Status
 
@@ -50,7 +56,7 @@ class SignInViewModel(private val maxAutomaticCodes: Int = MAX_AUTOMATIC_CODES) 
         }
     }
 
-    var status: Status = Status.Starting
+    var status: Status = if (consentNeeded) Status.NeedsConsent else Status.Starting
         private set
 
     /** When the next poll is due, or null when the screen isn't waiting to poll. */
@@ -121,8 +127,15 @@ class SignInViewModel(private val maxAutomaticCodes: Int = MAX_AUTOMATIC_CODES) 
         }
     }
 
+    /** The parent agreed to the disclosure. The screen saves that, then this asks TubeGuard for a code. */
+    fun agreed() {
+        if (status == Status.NeedsConsent) status = Status.Starting
+    }
+
     /** "Get a new code" or "Sign in" after a refusal or a problem. Starts again with a fresh count of new codes. */
     fun tryAgain() {
+        // Never a way past the disclosure.
+        if (status == Status.NeedsConsent) return
         if (status == Status.Starting || status is Status.ShowingCode || status is Status.Connected) return
         automaticCodes = 0
         status = Status.Starting

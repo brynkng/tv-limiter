@@ -112,6 +112,7 @@ class WhoActivity : Activity() {
             addView(title, LinearLayout.LayoutParams(-1, -2))
             addView(tiles.also { it.margins(this@WhoActivity, top = 44) })
             addView(pad.also { it.margins(this@WhoActivity, top = 44) })
+            addMonitoredBanner(this, topDp = 36)
         }
         setContentView(
             FrameLayout(this).apply {
