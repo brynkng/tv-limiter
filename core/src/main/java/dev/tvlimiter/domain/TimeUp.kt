@@ -169,10 +169,8 @@ class ShowEnding {
         const val STOPPED_MS = 60_000L
         private const val MAX_KEYS = 100
 
-        /** The choices a parent cycles through on the settings screen, in minutes. 0 is off. */
+        /** The choices a parent picks from on the settings screen, in minutes. 0 is off. */
         val CHOICES = listOf(0, 5, 10, 15, 20, 30)
-
-        fun nextChoice(current: Int): Int = CHOICES.getOrElse(CHOICES.indexOf(current) + 1) { CHOICES.first() }
     }
 }
 

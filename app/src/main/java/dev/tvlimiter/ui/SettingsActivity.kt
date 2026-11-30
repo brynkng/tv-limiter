@@ -3,6 +3,7 @@ package dev.tvlimiter.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -38,16 +39,27 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * The owner's home screen: every limit with today's time left, a way to add app limits, the
- * profiles, and anything that needs fixing. In profiles mode it shows one child's limits at a time.
- * Settings a parent rarely changes sit in an Advanced group, closed until the parent opens it.
+ * The owner's home screen, top to bottom: the header and date, anything that needs fixing (parent mode,
+ * missing permissions, notification access, no recovery codes), the limits for one child with bedtime and
+ * the Add an app and history buttons, then three collapsible sections (When time runs out, Profiles and
+ * TubeGuard) and an Advanced group. In profiles mode it shows one child's limits at a time.
+ * Each section shows a one line summary and is closed until the parent opens it. TubeGuard opens by
+ * itself when it needs attention.
  */
 class SettingsActivity : GuardedActivity() {
     private lateinit var content: LinearLayout
     private var confirmSignOut = false
 
-    /** Whether the Advanced group is open. It starts closed each time this screen opens. */
+    /** Whether each collapsible section is open. They start closed each time this screen opens. */
     private var advancedOpen = false
+    private var timeUpOpen = false
+    private var profilesOpen = false
+
+    /** The parent's choice for the TubeGuard section. Null until they choose, so it opens by itself when it needs attention. */
+    private var tubeGuardOpen: Boolean? = null
+
+    /** Items in the "needs attention" block so far while rendering, to space the first one differently. */
+    private var attentionCount = 0
 
     /** When a new parent passkey came from the TubeGuard app. Shown on this visit only, after the parent unlocked. */
     private var passkeyNoticeAtMs: Long? = null
@@ -103,6 +115,11 @@ class SettingsActivity : GuardedActivity() {
         val whose = if (several) shown.possessive else "Your child's"
         content.addView(label("$whose screen time today", sizeSp = 18f, colorId = R.color.muted).margins(this, top = 2))
         addMonitoredBanner(content, topDp = 12)
+        attentionCount = 0
+        parentModeRow()
+        permissions()
+        notificationAccess()
+        recoveryCodesWarning()
         if (several) profileChooser(profiles.profiles, shown)
 
         val usageRepo = UsageRepository.get(this, profileId)
@@ -115,17 +132,14 @@ class SettingsActivity : GuardedActivity() {
             content.addView(row.fullWidth(this, top = if (index == 0) 28 else 12))
             if (first == null) first = row
         }
-        content.addView(bedtimeRow(profileId).fullWidth(this, top = 12))
+        content.addView(bedtimeRow(profileId).fullWidth(this, top = 28))
         val buttons = row().apply { clipChildren = false }
         buttons.addView(tvButton("Add an app") { startActivity(Intent(this, AppPickerActivity::class.java).withProfile(profileId)) }.margins(this, end = 12))
         buttons.addView(tvButton("See screen time history") { startActivity(Intent(this, ReportActivity::class.java).withProfile(profileId)) })
         content.addView(buttons.margins(this, top = 24))
         timeUpSection()
-        parentModeRow()
         profilesSection(profiles.profiles)
         tubeGuardSection()
-        permissions()
-        notificationAccess()
         advancedSection(several)
         // After layout, so the scroll view can bring a view far down the screen into sight instead of jumping to the top.
         val target = focusTag?.let { content.findViewWithTag<View>(it) } ?: first
@@ -166,12 +180,23 @@ class SettingsActivity : GuardedActivity() {
         return row
     }
 
-    /** Bedtime sits with the limits, since it locks the TV the same way. */
+    /**
+     * Bedtime sits under the limits, since it locks the TV the same way. It is a nightly schedule rather than
+     * an amount of time, so it has an outline instead of a filled panel, a moon, and no time bar.
+     */
     private fun bedtimeRow(profileId: String): View {
         val repo = BedtimeRepository.get(this, profileId)
         val status = BedtimeSchedule.status(repo.bedtime(), repo.staysOnUntil(), repo.now())
-        val row = focusRow { startActivity(BedtimeEditorActivity.intent(this, profileId)) }
-        row.addView(label("Bedtime", sizeSp = 22f, weight = Weight.MEDIUM), LinearLayout.LayoutParams(0, -2, 1f))
+        val row = focusRow { startActivity(BedtimeEditorActivity.intent(this, profileId)) }.apply {
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(R.color.panel_raised, radiusDp = 16, strokeColorId = R.color.accent))
+                addState(intArrayOf(), rounded(R.color.bg, radiusDp = 16, strokeColorId = R.color.panel_raised))
+            }
+        }
+        val text = column()
+        text.addView(label("\u263E  Bedtime", sizeSp = 22f, weight = Weight.MEDIUM))
+        text.addView(label("Locks the TV overnight on a schedule", sizeSp = 15f, colorId = R.color.muted))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(
             label(status.text, sizeSp = 18f, colorId = if (status.locked) R.color.warn else R.color.text).apply { gravity = Gravity.END },
             LinearLayout.LayoutParams(-2, -2),
@@ -182,8 +207,15 @@ class SettingsActivity : GuardedActivity() {
     /** The warnings before a limit or bedtime blocks an app, and whether a show may finish first. For every profile. */
     private fun timeUpSection() {
         val options = OptionsRepository.get(this)
-        content.addView(label("When time runs out", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 40))
         val warningsOn = options.warnings()
+        sectionHeader(
+            title = "When time runs out",
+            summary = SettingsSummary.timeUp(warningsOn, options.finishShowMinutes()),
+            summaryWarn = false,
+            open = timeUpOpen,
+            tag = TAG_TIME_UP,
+        ) { timeUpOpen = !timeUpOpen }
+        if (!timeUpOpen) return
         optionRow(
             title = if (warningsOn) "Warnings: on" else "Warnings: off",
             detail = if (warningsOn) {
@@ -196,13 +228,22 @@ class SettingsActivity : GuardedActivity() {
             top = 12,
         ) { options.setWarnings(!warningsOn) }
         val minutes = options.finishShowMinutes()
-        optionRow(
-            title = if (minutes > 0) "Finish the show: up to $minutes min" else "Finish the show: off",
-            detail = TimeUpWords.setting(minutes, MediaPeek.seesShows(this)),
-            button = "Change",
-            tag = TAG_FINISH_SHOW,
-            top = 12,
-        ) { options.setFinishShowMinutes(ShowEnding.nextChoice(minutes)) }
+        val block = column()
+        block.addView(label(if (minutes > 0) "Finish the show: up to $minutes min" else "Finish the show: off", sizeSp = 18f, weight = Weight.MEDIUM))
+        block.addView(label(TimeUpWords.setting(minutes, MediaPeek.seesShows(this)), sizeSp = 15f, colorId = R.color.muted))
+        // Every choice in one line, so the parent picks one instead of pressing Change until it comes round.
+        val choices = row().apply { clipChildren = false }
+        ShowEnding.CHOICES.forEach { choice ->
+            val name = if (choice == 0) "Off" else "$choice min"
+            val tag = "$TAG_FINISH_SHOW:$choice"
+            val button = tvButton(if (choice == minutes) "\u2713 $name" else name) {
+                options.setFinishShowMinutes(choice)
+                render(focusTag = tag)
+            }.apply { this.tag = tag }
+            choices.addView(button.margins(this, end = 12))
+        }
+        block.addView(choices.apply { clipChildren = false }.margins(this, top = 12))
+        content.addView(block.fullWidth(this, top = 16))
     }
 
     private fun optionRow(title: String, detail: String, button: String, tag: String, top: Int, onClick: () -> Unit) {
@@ -240,12 +281,34 @@ class SettingsActivity : GuardedActivity() {
             render(focusTag = TAG_PARENT_MODE)
         }.apply { tag = TAG_PARENT_MODE }
         row.addView(button)
-        content.addView(row.fullWidth(this, top = 40))
+        content.addView(row.fullWidth(this, top = attentionTop()))
+    }
+
+    /** The space above the next "needs attention" item: 24dp under the header, then 16dp between items. */
+    private fun attentionTop(): Int = if (attentionCount++ == 0) 24 else 16
+
+    /** A warning that no recovery codes exist yet. Once some are made, the Advanced group has the row to manage them. */
+    private fun recoveryCodesWarning() {
+        if (RecoveryRepository.guard(this).remaining() != 0) return
+        val row = row()
+        val text = column()
+        text.addView(label("No recovery codes yet", sizeSp = 20f, weight = Weight.MEDIUM, colorId = R.color.warn))
+        text.addView(label("Make some in case you forget the parent passkey.", sizeSp = 15f, colorId = R.color.muted))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(tvButton("Make codes") { startActivity(Intent(this, RecoveryCodesActivity::class.java)) })
+        content.addView(row.fullWidth(this, top = attentionTop()))
     }
 
     /** Each profile, and a way to add one. With more than one, the TV asks who is watching when it wakes. */
     private fun profilesSection(profiles: List<Profile>) {
-        content.addView(label("Profiles", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 40))
+        sectionHeader(
+            title = "Profiles",
+            summary = SettingsSummary.profiles(profiles.map { it.name }),
+            summaryWarn = false,
+            open = profilesOpen,
+            tag = TAG_PROFILES,
+        ) { profilesOpen = !profilesOpen }
+        if (!profilesOpen) return
         content.addView(
             label(
                 if (profiles.size > 1) {
@@ -255,7 +318,7 @@ class SettingsActivity : GuardedActivity() {
                 },
                 sizeSp = 15f,
                 colorId = R.color.muted,
-            ),
+            ).margins(this, top = 12),
         )
         profiles.forEach { profile ->
             val hasPasskey = PinRepository.guard(this, profile.id).hasPin()
@@ -317,9 +380,19 @@ class SettingsActivity : GuardedActivity() {
                 "Signed out. This TV was removed in the TubeGuard parent app, so nothing is being reported." to true
             else -> "Not signed in. Sign in with your family's TubeGuard account to report which YouTube videos are watched." to false
         }
+        val short = SettingsSummary.tubeGuard(link.status, link.isConnected, accessOn, link.children)
+        // Open by itself when something is wrong, or a new passkey just came from the parent app, so it is seen.
+        val open = tubeGuardOpen ?: (warn || (link.isConnected && passkeyNoticeAtMs != null))
+        sectionHeader(
+            title = "TubeGuard",
+            summary = short.text,
+            summaryWarn = short.warn,
+            open = open,
+            tag = TAG_TUBEGUARD_SECTION,
+        ) { tubeGuardOpen = !open }
+        if (!open) return
         val row = row()
         val text = column()
-        text.addView(label("TubeGuard", sizeSp = 20f, weight = Weight.MEDIUM))
         text.addView(label(status, sizeSp = 15f, colorId = if (warn) R.color.warn else R.color.muted))
         if (link.isConnected) {
             text.addView(label("Nothing is reported while parent mode is on.", sizeSp = 15f, colorId = R.color.muted))
@@ -347,7 +420,7 @@ class SettingsActivity : GuardedActivity() {
         } else {
             row.addView(tvButton("Sign in with TubeGuard") { startActivity(Intent(this, TubeGuardActivity::class.java)) }.apply { tag = TAG_TUBEGUARD })
         }
-        content.addView(row.fullWidth(this, top = 40))
+        content.addView(row.fullWidth(this, top = 12))
     }
 
     @Deprecated("Framework activity result callback")
@@ -360,18 +433,32 @@ class SettingsActivity : GuardedActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    /**
+     * The header row of a collapsible section: [title], a one line [summary] and Show or Hide on the right.
+     * Pressing it runs [onToggle], then redraws with focus back on the header.
+     */
+    private fun sectionHeader(title: String, summary: String, summaryWarn: Boolean, open: Boolean, tag: String, onToggle: () -> Unit) {
+        val header = focusRow {
+            onToggle()
+            render(focusTag = tag)
+        }.apply { this.tag = tag }
+        val text = column()
+        text.addView(label(title, sizeSp = 20f, weight = Weight.MEDIUM))
+        text.addView(label(summary, sizeSp = 15f, colorId = if (summaryWarn) R.color.warn else R.color.muted))
+        header.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label(if (open) "Hide" else "Show", sizeSp = 18f, colorId = R.color.muted))
+        content.addView(header.fullWidth(this, top = 40))
+    }
+
     /** Rarer settings, behind one row so the main screen stays short. */
     private fun advancedSection(severalProfiles: Boolean) {
-        val header = focusRow {
-            advancedOpen = !advancedOpen
-            render(focusTag = TAG_ADVANCED)
-        }.apply { tag = TAG_ADVANCED }
-        val text = column()
-        text.addView(label("Advanced", sizeSp = 20f, weight = Weight.MEDIUM))
-        text.addView(label("Parent passkey, recovery codes, locking the TV's settings, and tracking status.", sizeSp = 15f, colorId = R.color.muted))
-        header.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label(if (advancedOpen) "Hide" else "Show", sizeSp = 18f, colorId = R.color.muted))
-        content.addView(header.fullWidth(this, top = 40))
+        sectionHeader(
+            title = "Advanced",
+            summary = "Parent passkey, recovery codes, locking the TV's settings, and tracking status.",
+            summaryWarn = false,
+            open = advancedOpen,
+            tag = TAG_ADVANCED,
+        ) { advancedOpen = !advancedOpen }
         if (!advancedOpen) return
         passkeyRow()
         recoveryCodesRow()
@@ -447,7 +534,7 @@ class SettingsActivity : GuardedActivity() {
                 colorId = R.color.muted,
             ).margins(this, top = 16),
         )
-        content.addView(card.fullWidth(this, top = 40))
+        content.addView(card.fullWidth(this, top = attentionTop()))
     }
 
     /**
@@ -477,7 +564,7 @@ class SettingsActivity : GuardedActivity() {
                 card.addView(label("${guide.reason} TV Limiter can't see YouTube videos on this TV. Time limits still work.", sizeSp = 15f).margins(this, top = 12))
             }
         }
-        content.addView(card.fullWidth(this, top = 24))
+        content.addView(card.fullWidth(this, top = attentionTop()))
     }
 
     /** Release builds only need notification access once this TV is paired. Debug builds also use it for the detection recorder. */
@@ -514,6 +601,9 @@ class SettingsActivity : GuardedActivity() {
         private const val TAG_PARENT_MODE = "parent_mode"
         private const val TAG_TUBEGUARD = "tubeguard"
         private const val TAG_ADVANCED = "advanced"
+        private const val TAG_TIME_UP = "time_up"
+        private const val TAG_PROFILES = "profiles"
+        private const val TAG_TUBEGUARD_SECTION = "tubeguard_section"
         private const val TAG_TV_SETTINGS = "tv_settings"
         private const val TAG_WARNINGS = "warnings"
         private const val TAG_FINISH_SHOW = "finish_show"
