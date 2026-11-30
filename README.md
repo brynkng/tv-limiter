@@ -22,6 +22,7 @@ TV Limiter is free. If it helps your family, you can leave a tip on [Venmo (@bk.
 - **Adding time.** After the passkey, the owner picks +15 min, +30 min, +60 min, or rest of today. The extra time goes only to the limit that ran out, and only for today.
 - **Parent mode.** After the passkey, the block screen also offers **Parent mode until the TV sleeps**. Nothing is counted or blocked until the screensaver starts or the screen turns off, so a parent can watch without using up the child's time. It can also be started or ended early from the home screen. It is kept only in memory, so restarting the app always ends it. Starting or ending it also forgets who was watching, so the next app opened asks "Who's watching" again (unless the TV has a single profile with no passkey).
 - **Profiles.** Every TV starts with one profile, "Kids", which works just like before: no picker and no extra presses. Add a profile for each child and a "Who's watching" screen covers the TV every time it starts or wakes. Each child picks their name and has their own limits, time used and history. A child's passkey is up to the parent at any age: a profile without one starts with one press, and a profile with one asks for it, so a child can't pick a sibling's more generous limits. The Parent tile always takes the parent passkey and starts parent mode, and it is the one selected when the screen comes up.
+- **The TV's settings are locked.** Opening the TV's own Settings app brings up the parent passkey, so a child can't clear TV Limiter's data, force stop it or turn off its permissions there. After the passkey, Settings stays open until another app comes to the front or the screen turns off, and that time isn't counted. Parent mode skips the passkey, and so do the system screens TV Limiter's own settings open. Until a parent passkey exists, Settings opens freely, so first setup can grant permissions. A parent can turn the lock off under **Advanced**.
 - **Daily reset.** Usage and grants reset at local midnight, and each day uses that weekday's value.
 - **Survives reboots.** Tracking starts again after a reboot and keeps the time already used today.
 
@@ -29,7 +30,7 @@ An example: YouTube has 60 minutes on Tuesdays and the TV has 180. By the aftern
 
 ### Exempt apps
 
-This app and the home launcher never count and are never blocked, so there is always a way back to the passkey. Everything else counts toward TV time, including the system Settings app.
+This app and the home launcher never count and are never blocked, so there is always a way back to the passkey. Everything else counts toward TV time, including the system Settings app when its lock is off.
 
 ## TubeGuard (optional)
 
@@ -112,9 +113,12 @@ After that, opening the app asks for the passkey and then shows the home screen:
 - Choosing a limit opens its edit screen. It shows how today stands and has one row per weekday with a bar for that day's limit. Left and right change the value in 15-minute steps, up to 24 hours. Going below 0 sets the day to "no limit". There are buttons to copy Monday to every day, copy Monday to the other weekdays, copy Saturday to Sunday, turn the limit on or off, and delete it.
 - **Remove added time.** When time was added to a limit today from the block screen, its edit screen says how much and offers **Remove added time**. That takes back all of today's added time for that limit, including "rest of today". If the limit is then used up, the app is blocked again within a couple of seconds.
 - **See screen time history** shows a chart of TV time by day (last 7), week (last 8) or month (last 6). Left and right on the chart pick a bar; the list beside it shows the most used apps in that period. History starts the first night after this version is installed, and the last 400 days are kept in `history.json`.
-- **Change passkey** asks for the current passkey, then the new one twice. Wrong current passkeys count toward the same 5-try lockout.
-- **Recovery codes**, for a forgotten passkey (see Forgotten passkey). It says how many are left, in pink when there are none.
-- When both permissions are granted, the home screen just says "Tracking is on." If one is missing, a card says which, why it's needed, and offers a button to the matching system screen and the `adb` command.
+- If a permission is missing, a card says which, why it's needed, and offers a button to the matching system screen and the `adb` command.
+- **Advanced**, at the bottom, is closed each time the home screen opens. Opening it shows:
+  - **Change passkey**, which asks for the current passkey, then the new one twice. Wrong current passkeys count toward the same 5-try lockout.
+  - **Recovery codes**, for a forgotten passkey (see Forgotten passkey). It says how many are left, in pink when there are none.
+  - **Lock the TV's settings**, on unless a parent turns it off.
+  - "Tracking is on" when both permissions are granted, and whether YouTube videos are being reported.
 
 The app locks again whenever it goes to the background, so returning to it from the recent apps list asks for the passkey.
 
@@ -130,7 +134,7 @@ The passkey works like an Xbox passkey: it's 6 presses of the remote's arrow but
 ## What it does not protect against
 
 - **Changing the clock.** Moving the TV's clock forward starts a new day's limits early.
-- **The TV's own Settings.** In Settings > Apps > TV Limiter, anyone with the remote can press **Clear storage** (this deletes the limits and the passkey, and the next launch lets them set a new passkey), **Force stop** (tracking stops until the next reboot or until the app is opened), or revoke usage access or "display over other apps" (tracking or blocking silently stops). Settings is only blocked once TV time runs out.
+- **The TV's own Settings, with its lock turned off.** In Settings > Apps > TV Limiter, anyone with the remote can press **Clear storage** (this deletes the limits and the passkey, and the next launch lets them set a new passkey), **Force stop** (tracking stops until the next reboot or until the app is opened), or revoke usage access or "display over other apps" (tracking or blocking silently stops). With the lock on, Settings can still show for up to 2 seconds before the passkey covers it, and a TV that opens parts of its settings from another app may not be covered.
 - **Leaving debugging on.** See step 5 above.
 - **Watching the remote** while the passkey is entered.
 - **Picture-in-picture or background audio.** A blocked app that keeps playing in a small window or in the background is not stopped.
@@ -140,7 +144,7 @@ The passkey works like an Xbox passkey: it's 6 presses of the remote's arrow but
 
 On a TV signed in to TubeGuard, a parent can set a new parent passkey from the TV's settings page in the TubeGuard parent app, by pressing arrows twice. The phone sends the TV only a salted hash of the new passkey, never the passkey, and every parent in the family gets an email. The TV picks it up within a few minutes while it is on, clears any lockout, and says once in Settings that the passkey was changed in the TubeGuard app.
 
-Any TV can also have recovery codes. On the settings screen, **Recovery codes** makes 5 codes of 12 arrow presses each, shown as arrows in groups of four (for example ↑↓←→  ↑↑↓↓  ←→←→). Write them down and keep them away from your child. They are shown only once: the TV keeps only a salted hash of each, so it can check a code but can't show it again. Making new codes stops the old ones from working.
+Any TV can also have recovery codes. Under **Advanced** on the settings screen, **Recovery codes** makes 5 codes of 12 arrow presses each, shown as arrows in groups of four (for example ↑↓←→  ↑↑↓↓  ←→←→). Write them down and keep them away from your child. They are shown only once: the TV keeps only a salted hash of each, so it can check a code but can't show it again. Making new codes stops the old ones from working.
 
 If you forget the parent passkey, press OK on the passkey screen and enter one of the codes. Each code works once. A right code lets you either **Choose a new passkey** (entered twice, without the old one) or **Open settings** as if you had entered the passkey. Wrong codes have their own 5-try lockout, so a child who locked out the passkey can't also block a code. With 12 presses there are about 16 million possible codes, so guessing one at 5 tries a minute would take years.
 
