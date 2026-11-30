@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TV Limiter: screen time limits for Android TV</title>
+    <meta
+      name="description"
+      content="Daily time limits for each app and for the whole TV, a bedtime, and a block screen only a parent can unlock. Free, open source, and nothing leaves the TV."
+    />
+    <meta property="og:title" content="TV Limiter" />
+    <meta
+      property="og:description"
+      content="Screen time limits for Android TV and Google TV, set by a parent and protected by a passkey."
+    />
+    <meta property="og:image" content="play-store/feature-graphic.png" />
+    <meta name="theme-color" content="#1E1428" />
+    <link rel="icon" href="play-store/icon-512.png" />
+    <link rel="stylesheet" href="assets/site.css" />
+    <script src="assets/device-check.js" defer></script>
+    <script src="assets/plans.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="wrap header-row">
+        <a class="brand" href="#top" aria-label="TV Limiter home">
+          <svg class="logo" viewBox="0 0 260 260" aria-hidden="true">
+            <circle
+              cx="130"
+              cy="130"
+              r="102"
+              fill="none"
+              stroke="#42305A"
+              stroke-width="28"
+            />
+            <path
+              d="M130,28 A102,102 0 1 1 37.71,173.43"
+              fill="none"
+              stroke="#8EE3C8"
+              stroke-width="28"
+              stroke-linecap="round"
+            />
+            <rect
+              x="87.16"
+              y="99.4"
+              width="85.68"
+              height="57.12"
+              rx="8.16"
+              fill="none"
+              stroke="#F6EEF8"
+              stroke-width="15.4"
+            />
+            <path
+              d="M111.64,174.88 h36.72"
+              stroke="#F6EEF8"
+              stroke-width="15.4"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>TV Limiter</span>
+        </a>
+        <nav aria-label="Main">
+          <a href="#plans">Plans</a>
+          <a href="#features">Features</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#check" class="nav-cta">Check my devices</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">For Android TV and Google TV</p>
+            <h1>Screen time limits that hold, even when you're not in the room.</h1>
+            <p class="lede">
+              Give each app a daily limit, set one for the whole TV, and pick a
+              bedtime. When time runs out, a block screen covers the app, and
+              only someone with the passkey can add more.
+            </p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#check"
+                >Check your devices</a
+              >
+              <a
+                class="button"
+                href="https://github.com/brynkng/tv-limiter/releases/latest"
+                rel="noopener"
+                >Download from GitHub</a
+              >
+            </div>
+            <ul class="hero-facts">
+              <li>Free, no account</li>
+              <li>Open source</li>
+              <li>Nothing leaves the TV</li>
+              <li>Optional YouTube checks with TubeGuard</li>
+            </ul>
+          </div>
+          <figure class="tv">
+            <div class="tv-screen">
+              <img
+                src="play-store/screenshots/06-block.png"
+                width="1920"
+                height="1080"
+                alt="The block screen on a TV: YouTube is done for today. Time for something else. If you need more, ask a parent. Buttons: Go home, Ask a parent."
+              />
+            </div>
+            <div class="tv-stand" aria-hidden="true"></div>
+          </figure>
+        </div>
+      </section>
+
+<section class="section plans" id="plans">
+  <div class="wrap">
+    <h2 class="center">Two ways to use it</h2>
+    <p class="section-lede center">
+      TV Limiter is free and works on its own. Add a TubeGuard plan if you also
+      want every YouTube video checked against your family's values.
+    </p>
+
+    <div class="plan-toggle" role="tablist" aria-label="Choose a version">
+      <button
+        type="button"
+        role="tab"
+        id="tab-free"
+        aria-controls="panel-free"
+        aria-selected="true"
+      >
+        <span class="plan-toggle-name">TV Limiter only</span>
+        <span class="plan-toggle-sub">Free, no account</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-tubeguard"
+        aria-controls="panel-tubeguard"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span class="plan-toggle-name">TubeGuard Premium and Plus</span>
+        <span class="plan-toggle-sub">YouTube checks, with an account</span>
+      </button>
+    </div>
+
+    <div
+      class="plan-panel"
+      role="tabpanel"
+      id="panel-free"
+      aria-labelledby="tab-free"
+      tabindex="0"
+    >
+      <div class="free-grid">
+        <div>
+          <p class="plan-price">
+            Free <span>forever, no ads, no paid upgrade inside the app</span>
+          </p>
+          <h3>Everything you need to limit TV time</h3>
+          <ul class="check-list">
+            <li>
+              Daily limits for each app and for the whole TV, different for
+              every day of the week
+            </li>
+            <li>A bedtime that locks the TV and unlocks it in the morning</li>
+            <li>A profile for each child, with their own limits and history</li>
+            <li>Warnings at 10, 5 and 1 minutes left</li>
+            <li>
+              A passkey on the remote's arrow buttons, and a locked Settings app
+            </li>
+            <li>Parent mode, so your own viewing doesn't count</li>
+            <li>A screen time chart by day, week or month</li>
+          </ul>
+          <div class="hero-actions">
+            <a
+              class="button button-primary"
+              href="https://github.com/brynkng/tv-limiter/releases/latest"
+              rel="noopener"
+              >Download from GitHub</a
+            >
+            <a class="button" href="#check">Check my devices</a>
+          </div>
+        </div>
+        <aside class="data-box data-box-free">
+          <h3>Nothing leaves your TV</h3>
+          <p>
+            TV Limiter has no account and no permission to use the internet, so
+            Android won't let it send anything anywhere. Your limits, passkey
+            and history stay on the TV.
+          </p>
+          <p><a href="privacy">Read the privacy policy</a></p>
+        </aside>
+      </div>
+    </div>
+
+    <div
+      class="plan-panel"
+      role="tabpanel"
+      id="panel-tubeguard"
+      aria-labelledby="tab-tubeguard"
+      tabindex="0"
+      hidden
+    >
+      <div class="size-switch" role="radiogroup" aria-label="How many TVs">
+        <span class="size-switch-label">Prices for</span>
+        <label
+          ><input type="radio" name="plan-size" value="family" checked /> 1
+          TV</label
+        >
+        <label
+          ><input type="radio" name="plan-size" value="household" /> Up to 3
+          TVs</label
+        >
+      </div>
+
+      <div class="compare-wrap">
+        <table class="compare">
+          <caption class="visually-hidden">
+            What TV Limiter, TubeGuard Premium and TubeGuard Plus include
+          </caption>
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col">
+                <span class="col-name">TV Limiter</span>
+                <span class="col-price">Free</span>
+              </th>
+              <th scope="col" class="col-featured">
+                <span class="col-name">Premium</span>
+                <span class="col-price"
+                  ><span data-family="$9.99" data-household="$29.99"
+                    >$9.99</span
+                  >
+                  a month</span
+                >
+                <span class="col-sub"
+                  >or <span data-family="$99" data-household="$329">$99</span> a
+                  year</span
+                >
+              </th>
+              <th scope="col">
+                <span class="col-name"
+                  >Plus <span class="pill">Coming later</span></span
+                >
+                <span class="col-price"
+                  ><span data-family="$12.99" data-household="$39.99"
+                    >$12.99</span
+                  >
+                  a month</span
+                >
+                <span class="col-sub"
+                  >or
+                  <span data-family="$139" data-household="$449">$139</span> a
+                  year</span
+                >
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="compare-group">
+              <th colspan="4" scope="colgroup">On the TV</th>
+            </tr>
+            <tr>
+              <th scope="row">Daily limits, bedtime, profiles and passkey</th>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">TVs included</th>
+              <td>Any number</td>
+              <td><span data-family="1" data-household="Up to 3">1</span></td>
+              <td><span data-family="1" data-household="Up to 3">1</span></td>
+            </tr>
+
+            <tr class="compare-group">
+              <th colspan="4" scope="colgroup">YouTube</th>
+            </tr>
+            <tr>
+              <th scope="row">See every YouTube video your child watched</th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                AI checks each new video against your family's values
+              </th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Hours of new video checked each day</th>
+              <td class="n">None</td>
+              <td>Up to <span data-family="2" data-household="6">2</span></td>
+              <td>Up to <span data-family="2" data-household="6">2</span></td>
+            </tr>
+            <tr>
+              <th scope="row">How closely each video is watched</th>
+              <td class="n">Not watched</td>
+              <td>A picture every 10 seconds</td>
+              <td>A picture every 2 seconds</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                Videos over your limits are paused and covered
+              </th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                Your child can ask, and you approve from your phone
+              </th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Instant alerts and daily summaries</th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+
+            <tr class="compare-group">
+              <th colspan="4" scope="colgroup">Your phone and computer</th>
+            </tr>
+            <tr>
+              <th scope="row">
+                Parent app for Android and iPhone
+                <span class="pill">Coming soon</span>
+              </th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Change the TV's limits from your phone</th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">
+                YouTube checks on the family computer
+                <span class="pill">Coming soon</span>
+              </th>
+              <td class="n">No</td>
+              <td class="y">Yes</td>
+              <td class="y">Yes</td>
+            </tr>
+
+            <tr class="compare-group">
+              <th colspan="4" scope="colgroup">Your data</th>
+            </tr>
+            <tr>
+              <th scope="row">Account needed</th>
+              <td>No</td>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Data stored on your account</th>
+              <td>None, everything stays on the TV</td>
+              <td><a href="#account-data">YouTube history and settings</a></td>
+              <td><a href="#account-data">YouTube history and settings</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside class="data-box" id="account-data">
+        <h3>What's stored on your TubeGuard account</h3>
+        <p>
+          With Premium or Plus, the TV sends TubeGuard what it needs to check
+          YouTube and show it to you. Nothing is sent until a parent signs in on
+          the TV and agrees, and nothing is sent while parent mode is on.
+        </p>
+        <div class="data-cols">
+          <div>
+            <h4>Stored on your account</h4>
+            <ul class="check-list">
+              <li>
+                Your email address, and your children's first names and settings
+              </li>
+              <li>
+                Each YouTube video watched: its title, channel, length, when,
+                and which parts played. <strong>Deleted after 30 days.</strong>
+              </li>
+              <li>
+                For a YouTube Short, one small still picture, deleted as soon as
+                it's rated
+              </li>
+              <li>Each day's YouTube time for each child</li>
+              <li>
+                The TV's profiles, limits and app names, so you can change them
+                from your phone
+              </li>
+              <li>
+                Videos and channels you block or approve, until you remove them
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h4>Never sent</h4>
+            <ul class="cross-list">
+              <li>Your passkey, in any form</li>
+              <li>What's watched in other apps, or time spent in them</li>
+              <li>Anything else on the screen</li>
+            </ul>
+            <p>
+              You can delete one child, or your whole account, at any time, and
+              it happens right away. Signing out on the TV stops all sending.
+            </p>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+      <section class="section section-alt" id="features">
+        <div class="wrap">
+          <p class="eyebrow">In TV Limiter and every TubeGuard plan</p>
+          <h2>Everything a parent needs, nothing a child can switch off</h2>
+          <p class="section-lede">
+            TV Limiter runs quietly in the background and counts every minute an
+            app is on screen.
+          </p>
+          <div class="features">
+            <article class="feature">
+              <h3>A limit for each app</h3>
+              <p>
+                Give YouTube an hour on school days and two on Saturday. Any day
+                can have no limit at all.
+              </p>
+            </article>
+            <article class="feature">
+              <h3>A limit for the whole TV</h3>
+              <p>
+                One daily total for all viewing. Whichever limit runs out first
+                decides when the TV says stop.
+              </p>
+            </article>
+            <article class="feature">
+              <h3>Bedtime</h3>
+              <p>
+                The TV locks at bedtime and unlocks in the morning, with
+                different times for school nights and weekends.
+              </p>
+            </article>
+            <article class="feature">
+              <h3>Fair warnings</h3>
+              <p>
+                A small note in the corner at 10, 5 and 1 minutes left. No
+                button to press, so the show keeps playing.
+              </p>
+            </article>
+            <article class="feature">
+              <h3>A profile for each child</h3>
+              <p>
+                Each child picks their name when the TV turns on and gets their
+                own limits and history.
+              </p>
+            </article>
+            <article class="feature">
+              <h3>Parent mode</h3>
+              <p>
+                Enter the passkey and watch without using up your child's time,
+                until the TV goes to sleep.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap split">
+          <div>
+            <h2>A passkey on the remote, not a PIN on a keypad</h2>
+            <p>
+              Your passkey is six presses of the arrow buttons, like up, up,
+              left, down, right, up. Every press fills the same circle on
+              screen, so a child watching the TV can't learn it.
+            </p>
+            <p>
+              After five wrong tries, entry locks for a minute. The TV's own
+              Settings are locked too, so a child can't clear TV Limiter's data
+              or switch it off from there.
+            </p>
+            <p>Forget the passkey? Recovery codes let you back in.</p>
+          </div>
+          <figure class="shot">
+            <img
+              src="play-store/screenshots/07-passkey.png"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              alt="The passkey screen: six empty circles that fill in as arrow buttons are pressed."
+            />
+          </figure>
+        </div>
+      </section>
+
+      <section class="section section-alt">
+        <div class="wrap split split-flip">
+          <div>
+            <h2>See where the time goes</h2>
+            <p>
+              A chart of TV time by day, week or month, with the apps that used
+              the most. History is kept for over a year.
+            </p>
+            <p>
+              When your child asks for more time, add 15, 30 or 60 minutes, or
+              the rest of the day, straight from the block screen. The extra
+              time only goes to the limit that ran out, and only for today.
+            </p>
+          </div>
+          <figure class="shot">
+            <img
+              src="play-store/screenshots/03-report-weeks.png"
+              width="1920"
+              height="1080"
+              loading="lazy"
+              alt="The screen time report: a bar chart of TV time for the last eight weeks, with the most used apps listed beside it."
+            />
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" id="more">
+        <div class="wrap">
+          <h2>Coming to more screens</h2>
+          <p class="section-lede">
+            The same limits are on their way to the family computer, and a
+            parent app is coming to your phone.
+          </p>
+          <div class="features features-two">
+            <article class="feature">
+              <span class="pill">Coming soon</span>
+              <h3>A browser extension for the family computer</h3>
+              <p>
+                Daily time limits on websites and for the whole browser, a
+                profile for each child and a parent passkey. For Chrome, Edge,
+                Brave and Firefox on Windows and Mac, with Safari later.
+              </p>
+            </article>
+            <article class="feature">
+              <span class="pill">Coming soon</span>
+              <h3>A parent app for your phone</h3>
+              <p>
+                Get alerts about what your child watched and approve their
+                requests for more time or a video from the notification. Android
+                first, then iPhone.
+              </p>
+            </article>
+          </div>
+          <p><a href="#check">Check which of your devices will work</a></p>
+        </div>
+      </section>
+
+      <section class="section section-alt" id="privacy">
+        <div class="wrap">
+          <h2 class="center">Your family's privacy</h2>
+          <div class="privacy-grid">
+            <div class="data-box data-box-free">
+              <h3>TV Limiter only: nothing leaves your TV</h3>
+              <p>TV Limiter doesn't have permission to use the internet, so Android won't let it send anything anywhere. No account, no ads, no tracking. The developer never sees what your family watches.</p>
+              <p><a href="privacy">Read the privacy policy</a> or <a href="https://github.com/brynkng/tv-limiter" rel="noopener">read the source code</a>.</p>
+            </div>
+            <div class="data-box">
+              <h3>With TubeGuard: only what YouTube checks need</h3>
+              <p>A TubeGuard plan uses an account. It stores the YouTube videos your child watched for 30 days, plus your settings, so it can check them and show them to you. It never gets your passkey or anything from other apps, and nothing is sent until you sign in and agree.</p>
+              <p><a href="#account-data" data-open-tab="tubeguard">See exactly what's stored</a></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="check">
+        <div class="wrap narrow">
+          <h2>Will it work on my devices?</h2>
+          <p class="section-lede">
+            Check your TVs, your child's computer and your own phone. A few
+            quick questions for each, under a minute in all.
+          </p>
+          <div class="device-check" id="device-check" aria-live="polite">
+            <noscript>
+              <p>
+                TV Limiter works on Android TV 8.0 or newer and on any Google
+                TV. The TubeGuard browser extension is coming to Chrome, Edge,
+                Brave and Firefox on Windows and Mac, and the TubeGuard parent
+                app is coming to Android and iPhone. The full list is below.
+              </p>
+            </noscript>
+          </div>
+          <div class="dc-summary" id="device-summary" aria-live="polite" hidden></div>
+
+          <details class="works-with">
+            <summary>See the full list</summary>
+            <div class="works-grid">
+              <div>
+                <h3>TVs <span class="list-sub">TV Limiter</span></h3>
+                <ul class="support-list">
+                  <li class="yes">onn Google TV boxes <span class="pill pill-tested">Tested</span></li>
+                  <li class="yes">Google TV Streamer and Chromecast with Google TV <span class="pill">Should work</span></li>
+                  <li class="yes">NVIDIA Shield <span class="pill">Should work</span></li>
+                  <li class="yes">Sony, TCL, Hisense, Philips, Sharp and Toshiba TVs with Google TV <span class="pill">Should work</span></li>
+                  <li class="yes">Any TV or box with Android TV 8.0 or newer <span class="pill">Should work</span></li>
+                  <li class="no">Amazon Fire TV</li>
+                  <li class="no">Roku and Apple TV</li>
+                  <li class="no">Samsung, LG and Vizio TVs using their own apps</li>
+                  <li class="no">Game consoles</li>
+                  <li class="no">Android TV 7.1 or older</li>
+                </ul>
+              </div>
+              <div>
+                <h3>Computers <span class="list-sub">TubeGuard browser extension</span></h3>
+                <ul class="support-list">
+                  <li class="yes">Chrome, Edge and Brave on Windows and Mac <span class="pill">Coming soon</span></li>
+                  <li class="yes">Firefox 128 or newer on Windows and Mac <span class="pill">Coming soon</span></li>
+                  <li class="yes">Safari on Mac <span class="pill">Planned for later</span></li>
+                  <li class="yes">Chromebooks <span class="pill">Planned for later</span></li>
+                  <li class="no">Linux</li>
+                  <li class="no">Other browsers, like Opera and Vivaldi</li>
+                </ul>
+              </div>
+              <div>
+                <h3>Phones <span class="list-sub">TubeGuard parent app</span></h3>
+                <ul class="support-list">
+                  <li class="yes">Android phones and tablets <span class="pill">Coming soon</span></li>
+                  <li class="yes">iPhone <span class="pill">Planned for later</span></li>
+                  <li class="yes">Web browser limits on a child's phone or tablet <span class="pill">Planned for later</span></li>
+                  <li class="no">Apps on a child's phone, like the YouTube app</li>
+                </ul>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="section section-alt" id="install">
+        <div class="wrap narrow">
+          <h2>Getting it on your TV</h2>
+          <p class="section-lede">
+            TV Limiter is coming to Google Play. Until then, you install it once
+            from a computer on the same Wi-Fi as the TV.
+          </p>
+          <ol class="steps">
+            <li>
+              <h3>Turn on developer options on the TV</h3>
+              <p>
+                Open Settings, find the build number (usually under Device
+                Preferences, then About) and press OK on it seven times. Then
+                turn on USB debugging or network debugging.
+              </p>
+            </li>
+            <li>
+              <h3>Send the app to the TV</h3>
+              <p>
+                Download the app from
+                <a
+                  href="https://github.com/brynkng/tv-limiter/releases/latest"
+                  rel="noopener"
+                  >GitHub</a
+                >
+                and install it with Android's <code>adb</code> tool. Accept the
+                prompt on the TV with the remote.
+              </p>
+            </li>
+            <li>
+              <h3>Allow the two permissions</h3>
+              <p>
+                Usage access lets TV Limiter see which app is on screen. Display
+                over other apps lets it show the block screen. The app tells you
+                if either one is missing.
+              </p>
+            </li>
+            <li>
+              <h3>Turn debugging back off</h3>
+              <p>
+                Leaving it on would let anyone on your Wi-Fi change the app.
+                Then open TV Limiter, choose a passkey and set your first limit.
+              </p>
+            </li>
+          </ol>
+          <p>
+            <a
+              href="https://github.com/brynkng/tv-limiter#install-on-the-tv"
+              rel="noopener"
+              >Full setup steps with every command</a
+            >
+          </p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap narrow">
+          <h2>Questions parents ask</h2>
+          <div class="faq">
+            <details>
+              <summary>Does it cost anything?</summary>
+              <p>
+                No. TV Limiter is free, with no ads and no paid upgrade. It's
+                open source under the GPL-3.0 license.
+              </p>
+            </details>
+            <details>
+              <summary>Can my child get around it?</summary>
+              <p>
+                It's hard, but not impossible. A child could move the TV's clock
+                forward to start a new day early, watch over your shoulder as
+                you enter the passkey, or uninstall the app. Picture-in-picture
+                and background audio keep playing after a block. The
+                <a
+                  href="https://github.com/brynkng/tv-limiter#what-it-does-not-protect-against"
+                  rel="noopener"
+                  >full list</a
+                >
+                is on GitHub.
+              </p>
+            </details>
+            <details>
+              <summary>Does it work on more than one TV?</summary>
+              <p>
+                Yes, install it on each TV. Each one keeps its own limits and
+                passkey.
+              </p>
+            </details>
+            <details>
+              <summary>Will it slow down the TV?</summary>
+              <p>
+                No. It checks which app is on screen every couple of seconds and
+                does nothing else.
+              </p>
+            </details>
+            <details>
+              <summary>What if the TV restarts?</summary>
+              <p>
+                Tracking starts again on its own and keeps the time already used
+                today. Limits reset at midnight.
+              </p>
+            </details>
+            <details>
+              <summary>I forgot my passkey.</summary>
+              <p>
+                Press OK on the passkey screen and enter one of your recovery
+                codes. If you didn't make any, the
+                <a
+                  href="https://github.com/brynkng/tv-limiter#forgotten-passkey"
+                  rel="noopener"
+                  >setup guide</a
+                >
+                explains how to reset the app from a computer.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="cta">
+        <div class="wrap center">
+          <h2>Ready when your TV is</h2>
+          <div class="hero-actions center">
+            <a class="button button-primary" href="#check"
+              >Check your devices</a
+            >
+            <a
+              class="button"
+              href="https://github.com/brynkng/tv-limiter/releases/latest"
+              rel="noopener"
+              >Download from GitHub</a
+            >
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-row">
+        <p>
+          TV Limiter is free software under the
+          <a
+            href="https://github.com/brynkng/tv-limiter/blob/main/LICENSE"
+            rel="noopener"
+            >GPL-3.0 license</a
+          >.
+        </p>
+        <nav aria-label="Footer">
+          <a href="privacy">Privacy policy</a>
+          <a href="https://github.com/brynkng/tv-limiter" rel="noopener"
+            >Source code</a
+          >
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
