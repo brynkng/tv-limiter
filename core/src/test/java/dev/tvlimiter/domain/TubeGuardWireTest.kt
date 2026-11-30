@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -247,5 +248,49 @@ class TubeGuardWireTest {
             body["profiles"].toString(),
         )
         assertEquals("/api/device/usage", TubeGuardWire.USAGE)
+    }
+
+    @Test
+    fun `the finish the show request has the fields the backend reads and cuts long text`() {
+        val body = obj(TubeGuardWire.finishShowBody(25, "  Episode 4  ", "YouTube", "c1"))
+        assertEquals(setOf("minutes", "title", "appName", "childId"), body.keys)
+        assertEquals(25, body["minutes"]!!.jsonPrimitive.int)
+        assertEquals("Episode 4", body["title"]!!.jsonPrimitive.content)
+        assertEquals("YouTube", body["appName"]!!.jsonPrimitive.content)
+        assertEquals("c1", body["childId"]!!.jsonPrimitive.content)
+
+        val bare = obj(TubeGuardWire.finishShowBody(1, "", "YouTube", null))
+        assertEquals(setOf("minutes", "title", "appName"), bare.keys)
+        val long = obj(TubeGuardWire.finishShowBody(1, "t".repeat(500), "a".repeat(500), null))
+        assertEquals(200, long["title"]!!.jsonPrimitive.content.length)
+        assertEquals(80, long["appName"]!!.jsonPrimitive.content.length)
+    }
+
+    @Test
+    fun `the finish the show paths are the ones the backend serves`() {
+        assertEquals("/api/device/finish-show-requests", TubeGuardWire.FINISH_SHOW_REQUESTS)
+        assertEquals("/api/device/finish-show-requests/abc", TubeGuardWire.finishShowPath("abc"))
+        assertEquals("/api/device/finish-show-requests/a%2Fb", TubeGuardWire.finishShowPath("a/b"))
+    }
+
+    @Test
+    fun `the reply to a new request gives its id`() {
+        assertEquals("r-1", TubeGuardWire.finishShowRequestId("""{"requestId":"r-1","status":"pending","minutes":25,"expiresAt":123}"""))
+        assertNull(TubeGuardWire.finishShowRequestId("""{"status":"pending"}"""))
+        assertNull(TubeGuardWire.finishShowRequestId("""{"requestId":""}"""))
+        assertNull(TubeGuardWire.finishShowRequestId("not json"))
+    }
+
+    @Test
+    fun `a status reply is read for every status, and unknown ones are not guessed`() {
+        fun reply(status: String) = TubeGuardWire.finishShowReply("""{"requestId":"r","status":"$status","minutes":25}""")
+        assertEquals(FinishShowFetch.Got(FinishShowStatus.PENDING, 25), reply("pending"))
+        assertEquals(FinishShowFetch.Got(FinishShowStatus.APPROVED, 25), reply("approved"))
+        assertEquals(FinishShowFetch.Got(FinishShowStatus.DENIED, 25), reply("denied"))
+        assertEquals(FinishShowFetch.Got(FinishShowStatus.EXPIRED, 25), reply("expired"))
+        assertNull(reply("maybe"))
+        assertNull(TubeGuardWire.finishShowReply("""{"requestId":"r"}"""))
+        assertNull(TubeGuardWire.finishShowReply("oops"))
+        assertEquals(FinishShowFetch.Got(FinishShowStatus.APPROVED, null), TubeGuardWire.finishShowReply("""{"status":"approved"}"""))
     }
 }

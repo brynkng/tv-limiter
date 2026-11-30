@@ -2,6 +2,11 @@ package dev.tvlimiter.ui
 
 import dev.tvlimiter.domain.BedtimeSpan
 import dev.tvlimiter.domain.DayUsage
+import dev.tvlimiter.domain.FinishShowAsk
+import dev.tvlimiter.domain.FinishShowFetch
+import dev.tvlimiter.domain.FinishShowOffer
+import dev.tvlimiter.domain.FinishShowSent
+import dev.tvlimiter.domain.FinishShowStatus
 import dev.tvlimiter.domain.GrantChoice
 import dev.tvlimiter.domain.InMemoryPinStore
 import dev.tvlimiter.domain.Limit
@@ -13,6 +18,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -190,5 +197,224 @@ class BlockViewModelTest {
         m.submitPin("2468")
         m.grant(GrantChoice.REST_OF_DAY)
         assertEquals(BlockStep.DONE, m.step)
+    }
+
+    // Asking to finish the show -------------------------------------------------------------------------
+
+    private val offer = FinishShowOffer("p:run", youtube, "Episode 4", 25)
+    private var signedIn = true
+    private val extensions = mutableListOf<Pair<FinishShowOffer, Int>>()
+    private var ask = FinishShowAsk()
+
+    private fun askingModel(offered: FinishShowOffer? = offer) = BlockViewModel(
+        blockedPackage = youtube,
+        limits = { listOf(tvLimit, appLimit) },
+        usage = { usage },
+        weekday = { DayOfWeek.TUESDAY },
+        recordGrant = { id, choice -> usage = UsageLedger.grant(usage, id, choice, day) },
+        guard = guard,
+        appLabel = { "YouTube" },
+        bedtime = { bedtime },
+        finishShowOffer = { _, _ -> offered },
+        connected = { signedIn },
+        extend = { o, minutes -> extensions += o to minutes },
+        ask = ask,
+    )
+
+    private fun sent(id: String = "r1") = FinishShowSent.Sent(id)
+
+    @Test
+    fun `the ask is offered with the minutes left`() {
+        use(60)
+        val m = askingModel()
+        assertTrue(m.canAskToFinish)
+        assertEquals("Ask to finish the show (25 min left)", m.askToFinishLabel)
+        assertNull(m.askStatus)
+    }
+
+    @Test
+    fun `no offer, no ask`() {
+        use(60)
+        assertFalse(askingModel(offered = null).canAskToFinish)
+        assertFalse(model().canAskToFinish)
+        assertNull(model().askToFinish())
+    }
+
+    @Test
+    fun `a TV that is not signed in to TubeGuard has no ask`() {
+        use(60)
+        signedIn = false
+        val m = askingModel()
+        assertFalse(m.canAskToFinish)
+        assertNull(m.askToFinish())
+    }
+
+    @Test
+    fun `asking sends the offer once, then waits and polls`() {
+        use(60)
+        val m = askingModel()
+        assertEquals(offer, m.askToFinish())
+        assertEquals("Asking a parent...", m.askStatus)
+        assertFalse(m.canAskToFinish)
+        assertNull(m.askToFinish())
+        m.askResult(sent("r1"))
+        assertEquals("Asked a parent. Waiting for an answer.", m.askStatus)
+        assertTrue(m.polling)
+        assertEquals("r1", m.pollingRequestId)
+        m.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.PENDING, 25))
+        assertTrue(m.polling)
+        assertTrue(extensions.isEmpty())
+    }
+
+    @Test
+    fun `a yes extends the show and lets the app resume`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.APPROVED, 25))
+        assertEquals(BlockStep.DONE, m.step)
+        assertEquals(listOf(offer to 25), extensions)
+        // A replay of the same answer gives no more time.
+        m.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.APPROVED, 25))
+        assertEquals(1, extensions.size)
+    }
+
+    @Test
+    fun `a no says so and takes the ask away`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.DENIED, 25))
+        assertEquals("A parent said no.", m.askStatus)
+        assertFalse(m.canAskToFinish)
+        assertFalse(m.polling)
+        assertEquals(BlockStep.CHOOSE, m.step)
+        assertNull(m.askToFinish())
+    }
+
+    @Test
+    fun `no answer in time brings the button back`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.EXPIRED, 25))
+        assertEquals("No answer. You can ask again.", m.askStatus)
+        assertTrue(m.canAskToFinish)
+        // Asking again works, and the new request id is the one that counts.
+        assertEquals(offer, m.askToFinish())
+        m.askResult(sent("r2"))
+        m.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.APPROVED, 25))
+        assertEquals(BlockStep.CHOOSE, m.step)
+        m.pollResult("r2", FinishShowFetch.Got(FinishShowStatus.APPROVED, 25))
+        assertEquals(BlockStep.DONE, m.step)
+    }
+
+    @Test
+    fun `a request TubeGuard has lost counts as no answer`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.pollResult("r1", FinishShowFetch.Gone)
+        assertTrue(m.canAskToFinish)
+        assertEquals("No answer. You can ask again.", m.askStatus)
+    }
+
+    @Test
+    fun `an unreachable TubeGuard while waiting keeps waiting`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.pollResult("r1", FinishShowFetch.Unreachable)
+        assertTrue(m.polling)
+        assertEquals("Asked a parent. Waiting for an answer.", m.askStatus)
+    }
+
+    @Test
+    fun `a failed send says why and lets the child try again`() {
+        use(60)
+        val cases = listOf(
+            FinishShowSent.Unreachable to "Couldn't reach the parents' app. Try again.",
+            FinishShowSent.Refused to "A parent can't be asked about this one.",
+            FinishShowSent.TooMany to "You have asked a lot already. Try again later.",
+        )
+        for ((result, words) in cases) {
+            ask = FinishShowAsk()
+            val m = askingModel()
+            m.askToFinish()
+            m.askResult(result)
+            assertEquals(words, m.notice)
+            assertTrue(m.canAskToFinish)
+            assertFalse(m.polling)
+        }
+    }
+
+    @Test
+    fun `coming back to the same run finds the ask waiting and uses an answer that came meanwhile`() {
+        use(60)
+        val first = askingModel()
+        first.askToFinish()
+        first.askResult(sent())
+        // The child went home. The screen is made again for the same run.
+        val again = askingModel()
+        assertEquals("Asked a parent. Waiting for an answer.", again.askStatus)
+        assertFalse(again.canAskToFinish)
+        assertTrue(again.polling)
+        again.pollResult("r1", FinishShowFetch.Got(FinishShowStatus.APPROVED, 25))
+        assertEquals(BlockStep.DONE, again.step)
+        assertEquals(1, extensions.size)
+    }
+
+    @Test
+    fun `an approval that is already in when the screen opens lets the app resume at once`() {
+        use(60)
+        val first = askingModel()
+        first.askToFinish()
+        first.askResult(sent())
+        ask.status("r1", FinishShowStatus.APPROVED)
+        val again = askingModel()
+        assertEquals(BlockStep.DONE, again.step)
+        assertEquals(1, extensions.size)
+    }
+
+    @Test
+    fun `an ask for another run is not shown here`() {
+        use(60)
+        val first = askingModel()
+        first.askToFinish()
+        first.askResult(sent())
+        val other = askingModel(offered = offer.copy(runKey = "p:later"))
+        assertNull(other.askStatus)
+        assertTrue(other.canAskToFinish)
+    }
+
+    @Test
+    fun `the ask is hidden while the passkey is asked for, and the answer waits for the choose step`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.requestPin()
+        assertFalse(m.canAskToFinish)
+        assertFalse(m.polling)
+        ask.status("r1", FinishShowStatus.APPROVED)
+        m.cancelPin()
+        assertEquals(BlockStep.DONE, m.step)
+        assertEquals(1, extensions.size)
+    }
+
+    @Test
+    fun `the passkey still works while an ask waits`() {
+        use(60)
+        val m = askingModel()
+        m.askToFinish()
+        m.askResult(sent())
+        m.requestPin()
+        m.submitPin("2468")
+        assertEquals(BlockStep.GRANT, m.step)
     }
 }

@@ -8,7 +8,9 @@ import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.Allowances
+import dev.tvlimiter.domain.FinishShowAsk
 import dev.tvlimiter.domain.ParentMode
+import dev.tvlimiter.domain.ShowEnding
 import dev.tvlimiter.domain.TvSettingsLock
 import dev.tvlimiter.domain.Viewer
 
@@ -26,6 +28,8 @@ object SharedState {
         Viewer.shared.end()
         Allowances.shared.clear()
         TvSettingsLock.shared.lock()
+        ShowEnding.shared.clear()
+        FinishShowAsk.shared.clear()
     }
 
     private fun clearField(owner: Class<*>, name: String) {
