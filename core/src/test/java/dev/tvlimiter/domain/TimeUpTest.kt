@@ -155,10 +155,8 @@ class TimeUpTest {
     }
 
     @Test
-    fun `the setting cycles through its choices back to off`() {
-        assertEquals(5, ShowEnding.nextChoice(0))
-        assertEquals(0, ShowEnding.nextChoice(30))
-        assertEquals(0, ShowEnding.nextChoice(7))
+    fun `the setting offers off and a few lengths, shortest first`() {
+        assertEquals(listOf(0, 5, 10, 15, 20, 30), ShowEnding.CHOICES)
     }
 
     @Test
