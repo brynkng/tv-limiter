@@ -1,5 +1,7 @@
 package dev.tvlimiter.ui
 
+import dev.tvlimiter.domain.BedtimeSchedule
+import dev.tvlimiter.domain.BedtimeSpan
 import dev.tvlimiter.domain.DayUsage
 import dev.tvlimiter.domain.GrantChoice
 import dev.tvlimiter.domain.Limit
@@ -14,7 +16,8 @@ enum class BlockStep { CHOOSE, PIN, GRANT, DONE }
  * Drives the block screen: name the limit that ran out, then go home or enter the PIN and
  * pick how much time to add. When two limits ran out together, the owner moves straight on to
  * the second one's grant menu without typing the PIN again. Each grant still goes only to the
- * limit it was picked for.
+ * limit it was picked for. Bedtime comes before any limit, since more time on a limit doesn't help at bedtime;
+ * there the parent picks how long the TV stays on instead.
  */
 class BlockViewModel(
     private val blockedPackage: String,
@@ -25,26 +28,39 @@ class BlockViewModel(
     private val guard: PinGuard,
     private val appLabel: (packageName: String) -> String,
     private val startParentMode: () -> Unit = {},
+    /** The bedtime blocking the TV now, or null. */
+    private val bedtime: () -> BedtimeSpan? = { null },
+    private val stayOn: (choice: GrantChoice) -> Unit = {},
 ) {
     var firing: Limit? = null
         private set
+
+    /** Set instead of [firing] while it is bedtime. */
+    var bedtimeFiring: BedtimeSpan? = null
+        private set
+
+    val isBedtime: Boolean get() = bedtimeFiring != null
     var step: BlockStep = BlockStep.CHOOSE
         private set
 
     init {
         refresh()
-        if (firing == null) step = BlockStep.DONE
+        if (firing == null && bedtimeFiring == null) step = BlockStep.DONE
     }
 
     val headline: String
         get() = when (val limit = firing) {
-            null -> ""
+            null -> if (isBedtime) "It's bedtime" else ""
             else -> if (limit.isWholeTv) "TV time is done for today" else "${appLabel(blockedPackage)} is done for today"
         }
 
     /** The limit's own name, used on the grant menu. */
     val limitName: String
         get() = firing?.let { if (it.isWholeTv) "TV time" else appLabel(blockedPackage) } ?: ""
+
+    /** "The TV turns back on at 7:00 AM." during bedtime. */
+    val bedtimeEnds: String?
+        get() = bedtimeFiring?.let { "The TV turns back on at ${BedtimeSchedule.clock(it.end)}." }
 
     fun requestPin() {
         if (step == BlockStep.CHOOSE) step = BlockStep.PIN
@@ -65,13 +81,15 @@ class BlockViewModel(
 
     fun grant(choice: GrantChoice) {
         if (step != BlockStep.GRANT) return
-        val limit = firing ?: return
-        recordGrant(limit.id, choice)
+        when {
+            bedtimeFiring != null -> stayOn(choice)
+            else -> recordGrant((firing ?: return).id, choice)
+        }
         refresh()
-        step = if (firing == null) BlockStep.DONE else BlockStep.GRANT
+        step = if (firing == null && bedtimeFiring == null) BlockStep.DONE else BlockStep.GRANT
     }
 
-    /** Lifts every limit until the TV sleeps, after the passkey, and lets the app resume. */
+    /** Lifts every limit and bedtime until the TV sleeps, after the passkey, and lets the app resume. */
     fun parentMode() {
         if (step != BlockStep.GRANT) return
         startParentMode()
@@ -79,6 +97,7 @@ class BlockViewModel(
     }
 
     private fun refresh() {
-        firing = LimitEvaluator.evaluate(limits(), usage(), weekday(), blockedPackage).blocking?.limit
+        bedtimeFiring = bedtime()
+        firing = if (bedtimeFiring != null) null else LimitEvaluator.evaluate(limits(), usage(), weekday(), blockedPackage).blocking?.limit
     }
 }

@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.tvlimiter.R
+import dev.tvlimiter.data.BedtimeRepository
 import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.PinRepository
@@ -20,7 +21,7 @@ import dev.tvlimiter.domain.PinCheck
 import dev.tvlimiter.domain.Profiles
 
 /**
- * Covers an app whose time ran out. The viewer can only go home or hand the remote to the
+ * Covers an app whose time ran out, or any app at bedtime. The viewer can only go home or hand the remote to the
  * parent for the passkey. Leaving this screen never resumes the blocked app.
  */
 class BlockActivity : Activity() {
@@ -78,6 +79,7 @@ class BlockActivity : Activity() {
         profileId = profileOf(intent)
         val usage = UsageRepository.get(this, profileId)
         val limits = LimitsRepository.get(this, profileId)
+        val bedtime = BedtimeRepository.get(this, profileId)
         model = BlockViewModel(
             blockedPackage = blockedPackage,
             limits = limits::all,
@@ -87,6 +89,8 @@ class BlockActivity : Activity() {
             guard = PinRepository.guard(this),
             appLabel = { InstalledApps.label(packageManager, it) },
             startParentMode = ParentMode.shared::start,
+            bedtime = bedtime::locking,
+            stayOn = bedtime::stayOn,
         )
         render()
     }
@@ -99,13 +103,17 @@ class BlockActivity : Activity() {
         grantPanel.visibility = if (model.step == BlockStep.GRANT) View.VISIBLE else View.GONE
         when (model.step) {
             BlockStep.CHOOSE -> {
-                subline.text = "Time for something else. If you need more, ask a parent."
+                subline.text = model.bedtimeEnds?.let { "$it If you need more time, ask a parent." }
+                    ?: "Time for something else. If you need more, ask a parent."
                 homeButton.requestFocus()
             }
             BlockStep.PIN -> subline.text = "Parent: enter your passkey."
             BlockStep.GRANT -> {
-                subline.text = "Extra time is for today only."
-                grantTitle.text = "Add time to ${model.limitName}"
+                subline.text = if (model.isBedtime) "Bedtime starts again when this time is up." else "Extra time is for today only."
+                grantTitle.text = if (model.isBedtime) "Let the TV stay on" else "Add time to ${model.limitName}"
+                GrantChoice.entries.forEachIndexed { index, choice ->
+                    (grantChoices.getChildAt(index) as? TextView)?.text = grantLabel(choice, model.isBedtime)
+                }
                 grantChoices.getChildAt(0)?.requestFocus()
             }
             BlockStep.DONE -> Unit
@@ -184,6 +192,10 @@ class BlockActivity : Activity() {
             },
         )
     }
+
+    /** At bedtime the last choice keeps the TV on for the whole night rather than the whole day. */
+    private fun grantLabel(choice: GrantChoice, bedtime: Boolean): String =
+        if (bedtime && choice == GrantChoice.REST_OF_DAY) "Rest of tonight" else choice.label
 
     private fun relaunch() {
         val launch = packageManager.getLeanbackLaunchIntentForPackage(blockedPackage)

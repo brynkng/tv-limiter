@@ -52,23 +52,25 @@ class ProfilesRepository(private val store: JsonFileStore<ProfilesFile>) {
             ).also { instance = it }
         }
 
-        /** Adds a profile whose limits start as a copy of the default profile's. */
+        /** Adds a profile whose limits and bedtime start as a copy of the default profile's. */
         fun add(context: Context, name: String, band: AgeBand): Profile {
             val repo = get(context)
             val profile = Profile(Profiles.newId(repo.profiles().map { it.id }.toSet()), name, band)
             val shared: List<Limit> = LimitsRepository.get(context).all()
             LimitsRepository.get(context, profile.id).replaceAll(shared)
+            BedtimeRepository.get(context, profile.id).replace(BedtimeRepository.get(context).bedtime())
             repo.upsert(profile)
             return profile
         }
 
-        /** Deletes a profile with its limits, usage, history and passkey. The default profile stays. */
+        /** Deletes a profile with its limits, bedtime, usage, history and passkey. The default profile stays. */
         fun delete(context: Context, id: String) {
             if (id == Profiles.DEFAULT_ID) return
             // Stop counting for this profile first, so the tracking service doesn't write its files again.
             if (Viewer.shared.current == id) Viewer.shared.end()
             get(context).remove(id)
             LimitsRepository.forget(id)
+            BedtimeRepository.forget(id)
             UsageRepository.forget(id)
             HistoryRepository.forget(id)
             PinRepository.forget(id)

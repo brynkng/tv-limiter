@@ -20,6 +20,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import dev.tvlimiter.core.R
+import dev.tvlimiter.data.BedtimeRepository
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.OptionsRepository
 import dev.tvlimiter.data.PinRepository
@@ -36,7 +37,7 @@ import dev.tvlimiter.domain.ViewerGate
 
 /**
  * Polls usage events, charges foreground time, and covers an app with the block screen when it
- * runs out. The time goes to whoever picked on the "Who's watching" screen, and an app opened
+ * runs out or at the profile's bedtime. The time goes to whoever picked on the "Who's watching" screen, and an app opened
  * before anyone picked is covered by that screen. A TV with one profile and no passkey on it
  * never shows that screen. The TV's own Settings app is covered by the parent passkey screen unless the parent
  * turned that off.
@@ -159,7 +160,7 @@ class TrackingService : Service() {
         val usage = UsageRepository.get(this, profileId)
         if (seconds > 0) usage.charge(pkg, seconds)
         val evaluation = LimitEvaluator.evaluate(LimitsRepository.get(this, profileId).all(), usage.today(), usage.weekday(), pkg)
-        if (evaluation.blocking != null) showBlock(pkg, profileId)
+        if (evaluation.blocking != null || BedtimeRepository.get(this, profileId).locking() != null) showBlock(pkg, profileId)
     }
 
     private fun gate(): Gate {

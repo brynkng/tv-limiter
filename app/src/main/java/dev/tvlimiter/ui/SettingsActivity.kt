@@ -10,6 +10,7 @@ import android.widget.Toast
 import dev.tvlimiter.BuildConfig
 import dev.tvlimiter.R
 import dev.tvlimiter.domain.ParentMode
+import dev.tvlimiter.data.BedtimeRepository
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.OnboardingRepository
 import dev.tvlimiter.data.OptionsRepository
@@ -19,6 +20,7 @@ import dev.tvlimiter.data.RecoveryRepository
 import dev.tvlimiter.data.SettingsSyncRepository
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.UsageRepository
+import dev.tvlimiter.domain.BedtimeSchedule
 import dev.tvlimiter.domain.FirstRun
 import dev.tvlimiter.domain.FirstStep
 import dev.tvlimiter.domain.Limit
@@ -110,6 +112,7 @@ class SettingsActivity : GuardedActivity() {
             content.addView(row.fullWidth(this, top = if (index == 0) 28 else 12))
             if (first == null) first = row
         }
+        content.addView(bedtimeRow(profileId).fullWidth(this, top = 12))
         val buttons = row().apply { clipChildren = false }
         buttons.addView(tvButton("Add an app") { startActivity(Intent(this, AppPickerActivity::class.java).withProfile(profileId)) }.margins(this, end = 12))
         buttons.addView(tvButton("See screen time history") { startActivity(Intent(this, ReportActivity::class.java).withProfile(profileId)) })
@@ -156,6 +159,19 @@ class SettingsActivity : GuardedActivity() {
             status.addView(label("Added $it", sizeSp = 15f, colorId = R.color.muted).apply { gravity = Gravity.END })
         }
         row.addView(status, LinearLayout.LayoutParams(dp(300), -2))
+        return row
+    }
+
+    /** Bedtime sits with the limits, since it locks the TV the same way. */
+    private fun bedtimeRow(profileId: String): View {
+        val repo = BedtimeRepository.get(this, profileId)
+        val status = BedtimeSchedule.status(repo.bedtime(), repo.staysOnUntil(), repo.now())
+        val row = focusRow { startActivity(BedtimeEditorActivity.intent(this, profileId)) }
+        row.addView(label("Bedtime", sizeSp = 22f, weight = Weight.MEDIUM), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(
+            label(status.text, sizeSp = 18f, colorId = if (status.locked) R.color.warn else R.color.text).apply { gravity = Gravity.END },
+            LinearLayout.LayoutParams(-2, -2),
+        )
         return row
     }
 
