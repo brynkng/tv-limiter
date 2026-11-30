@@ -25,4 +25,14 @@ class SettingsUnlockTest {
         unlock.onStopped()
         assertTrue(unlock.isUnlocked)
     }
+
+    @Test
+    fun `a passkey check that ends after the screens left unlocks nothing`() {
+        val unlock = SettingsUnlock()
+        unlock.onStarted()
+        unlock.onStopped() // Home was pressed while the passkey was being checked
+        unlock.unlock()
+        unlock.onStarted()
+        assertFalse(unlock.isUnlocked)
+    }
 }
