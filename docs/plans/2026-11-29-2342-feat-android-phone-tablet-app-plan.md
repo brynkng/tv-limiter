@@ -11,7 +11,7 @@ execution: code
 
 ## Goal Capsule
 
-- **Objective:** A parent can put the same daily limits, bedtime, profiles and passkey they use on the family TV onto a child's Android phone or tablet, and, when signed in to TubeGuard, see that device's YouTube watching and have videos over the child's limits blocked there. A child who switches off what the app needs is noticed and the parent is told.
+- **Objective:** A parent can put the same daily limits, bedtime, profiles and passkey they use on the family TV onto a child's Android phone or tablet, and, when signed in to TubeGuard, see what that device plays (YouTube and every other app that says what's playing) and have media over the child's limits blocked there. A child who switches off what the app needs is noticed and the parent is told.
 - **Means:** a new `:phone` app module on top of the shared `:core` module, with touch screens and phone rules supplied through `HostApp` (KTD1, KTD3).
 - **Authority:** Requirements (R-IDs) govern behavior. Key Technical Decisions (KTD-IDs) govern mechanism within them. Units cite both and override neither. The TubeGuard plan's requirements (R1, R12, R19 to R22, R34 to R41, A8, A10) still govern TubeGuard behavior; this plan states only the phone deltas.
 - **Execution profile:** work on a feature branch in units U1 to U12, committed in logical chunks (feature commits, then tests, then docs, per `CLAUDE.md`) and pushed to `main` per the repo's local git notes. No PRs. Every push leaves the TV app building, tested and behaving as before, apart from R10's longer passkey lockout.
@@ -27,7 +27,7 @@ execution: code
 
 ### Summary
 
-Build TV Limiter for Android phones and tablets as a second app from the same repository. Without an account it gives the same daily limits, bedtime, warnings, profiles, passkey, recovery codes and block screen as the TV, working offline. With TubeGuard it signs in as a phone or tablet, reports YouTube watching and blocks videos over a child's limits, as the TV does. Phone-only behavior covers what a phone does differently: touch input, a screen that turns off every minute, picture in picture and background playback, calls that must never be blocked, and a child who can reach Settings in two taps.
+Build TV Limiter for Android phones and tablets as a second app from the same repository. Without an account it gives the same daily limits, bedtime, warnings, profiles, passkey, recovery codes and block screen as the TV, working offline. With TubeGuard it signs in as a phone or tablet, reports what plays in YouTube and in every other app that publishes what's playing (shows and films), and blocks media over a child's limits. Phone-only behavior covers what a phone does differently: touch input, a screen that turns off every minute, picture in picture and background playback, calls that must never be blocked, and a child who can reach Settings in two taps.
 
 ### Problem Frame
 
@@ -45,6 +45,7 @@ The TV app only covers the living room. Children watch most of their YouTube on 
 - **One family passkey in the same arrow form on every device.** A digit PIN would need a second stored form and a second reset screen in the web app. Governs R10.
 - **Phone sessions end by time or a real lock, not by every screen off.** A phone screen sleeps every minute or two, so "until the TV sleeps" would end parent mode almost at once, while ending nothing would hand a child the parent's session. Governs R8, R9.
 - **Mostly a monitor, with the TV's Settings lock as an option.** Without device admin, which Play restricts, a child can still turn permissions off from quick settings, force stop or uninstall. The app tells the parent when it can (TubeGuard), and the optional Settings lock closes the two-tap route. Without an account, nothing tells the parent, and the listing says so. Governs R14, R16.
+- **Watch every app that says what's playing, not only YouTube.** Children watch shows and films in Netflix, Disney+ and Prime Video as much as YouTube. Shows and films have published ratings, which the backend's web lookup already reads (`backend/src/scoring/webLookup.ts`, 29 of 30 matched in `grading/web-scoring`). Governs R12, R17.
 - **Remote "more time" waits.** Asking a parent who is away for more time needs a new backend flow and push messages. It is follow-up work (Scope Boundaries). Governs R7.
 
 ### Requirements
@@ -73,11 +74,13 @@ The TV app only covers the living room. Children watch most of their YouTube on 
 
 - R11. The consent screen and sign-in work as on the TV, plus a way to finish sign-in on the same device for a parent setting up their own tablet, which leaves no parent session signed in on that device. The device signs in as a phone or a tablet.
 - R12. With TubeGuard, the phone reports YouTube watches with watched spans and blocks videos over a child's limits with the TV's choices (TubeGuard R12, R19, R20, R36, R38, R40). Shorts and youtube.com in Chrome are reported only as far as U1 shows the phone's media sessions allow (Assumptions).
+- R17. With TubeGuard, the phone also reports shows and films from every other app that publishes a media session (Netflix, Disney+ and Prime Video, among others), with the app, the title, the show and the length, rated from their published ratings. Media from music apps, and audio-only media, is not reported. A show or film over a child's limits is paused and covered with the same choices as a blocked video.
 - R13. Limits, profiles and passkeys set in the TubeGuard web app reach phones and tablets, as they reach TVs.
 - R14. Each check-in says whether notification access, usage access and display over other apps are granted. Losing any of them sends a check-in at once while online, so the parent hears about it without waiting for TubeGuard's 24 hour silence notice (TubeGuard A8).
 
 **Store rules**
 
+- R18. Once shows and films are checked (R17), parents are told plainly that shows and films are always checked and never count toward the household's hours: on the marketing page, the web app's plan page and both store listings. Until then nothing advertises it. The same change updates every privacy text that says nothing comes from other apps.
 - R15. The app meets Google Play's child monitoring rules for phones: the monitoring tool declaration, a notice that stays in the notification shade while the app runs, the consent screen before TubeGuard sign-in, a listing that says it monitors children and what it does not protect against, and wording that never suggests watching adults.
 
 ### Scope Boundaries
@@ -93,13 +96,15 @@ The TV app only covers the living room. Children watch most of their YouTube on 
 **Outside this plan**
 
 - Android Go devices, which cannot grant display over other apps, and Fire tablets.
-- YouTube Kids, YouTube Music, other browsers and third-party YouTube apps. Per-app time limits cover them; reports don't (TubeGuard A10).
+- Apps that publish no media session, which includes most games and browsers other than Chrome. Per-app time limits cover them; reports don't. TubeGuard A10's coverage statement to parents changes to say this.
 - iPhones and iPads.
 
 ### Deferred to Follow-Up Work
 
 - Remote "more time" with push messages (Not built, considered).
 - Amending TubeGuard KTD12, which says device apps run no foreground service, in the TubeGuard plan.
+- The TV reporting every app as well. `WatchListener` lives in `:core`, so U9's change reaches the TV too; the TV only needs a check on the real TV and the TubeGuard plan's R1 and A10 updated to match.
+- The browser extension watching video sites other than youtube.com (TubeGuard repo, `extension/`).
 
 ### Dependencies
 
@@ -109,6 +114,7 @@ TubeGuard backend changes, in the tubeguard repository, must be live before U9's
 - The check-in accepts and stores usage access and display over other apps next to `listenerEnabled`, and the parent is told when either is off (R14).
 - The approval page reached from a device sign-in link signs the browser out once the device is approved (R11), since a web session lasts 30 days (`backend/src/auth/session.ts`).
 - The parent web app's device page handles a phone or tablet with several profiles (Open Questions).
+- Reports accept any source app, not only `youtube` and `chrome` (`SOURCE_APPS` in `backend/src/api/reports.ts`), and rate non-YouTube titles through the web lookup in `backend/src/scoring/webLookup.ts` (R17).
 
 U1 needs the user's own Android phone with YouTube signed in and USB debugging on.
 
@@ -211,6 +217,30 @@ These are bets made without the user's confirmation. Each is cheap to change bef
 - Until U1 says otherwise: Chrome's media session doesn't name the site, so YouTube in Chrome counts as Chrome time and is not reported.
 - Without an account, a child whose limit runs out with no parent nearby waits until tomorrow, as on the TV.
 
+### Cost
+
+Rating a show or film is one web search (about $0.007) plus one model call (about $0.0014 with GPT-OSS 120B), so about $0.008 per new title, measured in `grading/web-scoring`. Each title is rated once and shared by every family (TubeGuard R31), and nothing is paid for a watch under 10 seconds.
+
+| Per hour of paid checking, before any sharing                                        | Cost           |
+| ------------------------------------------------------------------------------------ | -------------- |
+| YouTube (reviewed cost, tubeguard `docs/plans/2026-11-27-feat-cost-savings-plan.md`) | about $0.228   |
+| Episodes (11 to 24 minutes each, so 2.5 to 5 new titles an hour)                     | $0.02 to $0.04 |
+| Films (one title per 1.5 to 2 hours)                                                 | about $0.005   |
+
+Margins for one kid at the planned $12.99 a month, on the cost savings plan's day-one terms (nothing shared yet, 41% today at 1.5 hours of YouTube a day):
+
+| Case                                              | Monthly margin |
+| ------------------------------------------------- | -------------- |
+| Today, 1.5 hours of YouTube a day                 | 41%            |
+| Plus 1 hour of shows a day on top                 | 32% to 36%     |
+| Half of the 1.5 hours moves from YouTube to shows | about 64%      |
+| All of it moves to shows                          | about 87%      |
+
+- Shows cost about a tenth of YouTube an hour, so they lower margins only when they add hours on top, and raise them when they replace YouTube hours, which is how most families will use them.
+- Popular shows are shared across families within days, so these costs fall toward zero as families grow.
+- Show and film hours never count toward the household's pool of checked hours (user decision 2026-11-30, recorded in tubeguard `docs/plans/2026-11-27-feat-cost-savings-plan.md`). The pool exists to cap YouTube checking, and shows cost about a tenth as much.
+- Device work and storage add nothing measurable.
+
 ### Open Questions
 
 - What is the phone app called, and what is its application ID? Blocks U11's first Play upload, not the code. The ID can't change after the first upload, and "TV Limiter" reads oddly on a phone. Code uses `io.github.brynkng.tvlimiter.phone` until decided.
@@ -234,8 +264,9 @@ These are bets made without the user's confirmation. Each is cheap to change bef
 | U8   | Parent screens and cover screens          | `phone/.../ui/*Activity.kt`                                               | U4, U6, U7          |
 | U11  | First closed test, without TubeGuard      | `docs/play-store/phone/`, `README.md`                                     | U8, U10             |
 | U9   | TubeGuard on the phone                    | `phone/.../ui/SignInActivity.kt`, `core/.../service/TubeGuard.kt`         | U8, backend changes |
+| U13  | Tell parents about shows and films        | `docs/index.html`, `docs/privacy.md`, `docs/play-store/`                  | U9                  |
 
-U12 and U1 run first, and U1 gates U4's media assumptions and U9's reporting. U2, U3 and U5 change `:core`, the TV app's `TvLimiterApp.kt` wiring and the TV app's pad, and each leaves the TV behaving as before apart from R10. U10 starts as soon as U6 builds, so U7 and U8 can be checked on an emulator as they land. U11 starts Play's 14 day closed test with the build that needs no account, and U9 reaches the same testers later as an update.
+U12 and U1 run first, and U1 gates U4's media assumptions and U9's reporting. U2, U3 and U5 change `:core`, the TV app's `TvLimiterApp.kt` wiring and the TV app's pad, and each leaves the TV behaving as before apart from R10. U10 starts as soon as U6 builds, so U7 and U8 can be checked on an emulator as they land. U11 starts Play's 14 day closed test with the build that needs no account, and U9 reaches the same testers later as an update. U13 goes out with U9, never before it.
 
 ### U12. Recorder pause trigger
 
@@ -271,7 +302,7 @@ U12 and U1 run first, and U1 gates U4's media assumptions and U9's reporting. U2
 **Approach:**
 
 1. Download the TV debug build, which carries the YouTube recorder, in the phone's browser and install it from the Files app, so the "allow restricted settings" step appears as it does for a GitHub install. Record each step needed to grant notification access.
-2. Play a regular video, a Short, a video in picture in picture, a video with the screen off, YouTube beside another app, a video on youtube.com in Chrome, and one video in YouTube Kids.
+2. Play a regular video, a Short, a video in picture in picture, a video with the screen off, YouTube beside another app, a video on youtube.com in Chrome, and one video in YouTube Kids. Then an episode in each of Netflix, Disney+ and Prime Video, a film in one of them, and a song in a music app (to learn how to tell music apart and leave it out).
 3. For each, record title, channel, length, still picture size and play state from the recorder and `dumpsys media_session`.
 4. With U12's trigger, check that a pause holds when play is pressed in the notification shade, on the lock screen and in picture in picture.
 5. Write the results and a go or stop call for each assumption in Assumptions.
@@ -543,7 +574,7 @@ U12 and U1 run first, and U1 gates U4's media assumptions and U9's reporting. U2
 
 **Goal:** A signed-in phone or tablet reports, syncs and blocks videos as a TV does.
 
-**Requirements:** R11, R12, R13, R14, R15.
+**Requirements:** R11, R12, R13, R14, R15, R17.
 
 **Dependencies:** U8, the backend changes (Dependencies).
 
@@ -558,6 +589,7 @@ U12 and U1 run first, and U1 gates U4's media assumptions and U9's reporting. U2
 1. Sign-in shows the QR code and a button that opens the sign-in link on the same device. The backend signs that browser out after approval.
 2. Each tick compares the three permissions with the last check-in; a loss queues one check-in for the next moment the device is online.
 3. What U1 found decides whether Shorts and Chrome are reported; the assumptions' fallbacks apply otherwise.
+4. The listener follows every app's media session, not only YouTube's (`YouTubePackages` stays for YouTube-only rules such as Shorts). A non-YouTube report carries the app package and the session's title, subtitle (show and episode, or artist) and length, in the same report queue.
 
 **Test scenarios:**
 
@@ -567,8 +599,33 @@ U12 and U1 run first, and U1 gates U4's media assumptions and U9's reporting. U2
 - Losing display over other apps while online sends one check-in with it off; losing it twice before it returns still sends one.
 - Losing usage access while offline sends the check-in when the connection returns.
 - A video block on the phone offers the same choices as the TV's.
+- A Netflix episode playing for 10 seconds queues one report with the Netflix package, the show and episode title and the length.
+- A song playing in a music app queues no report.
+- A Netflix episode rated over the child's limits is paused and covered.
 
 **Verification:** against a local TubeGuard backend with the Dependencies changes, a phone emulator signs in as a phone, receives a limit set on the web, reports a watched video, blocks one over the child's limits, and turning off display over other apps shows on the parent side.
+
+### U13. Tell parents about shows and films
+
+**Goal:** Parents learn that shows and films are checked and never use their hours, at the moment it becomes true.
+
+**Requirements:** R17, R18.
+
+**Dependencies:** U9 shipped, and the per-kid pricing with its pool built in TubeGuard (cost savings plan, item 1).
+
+**Files:**
+- Modify: `docs/index.html` and `docs/assets/plans.js` (the marketing page, which still shows the old plans by TV; its plan table, its "what we collect" list and its "never gets anything from other apps" line), `docs/privacy.md`, `docs/play-store/listing.md`, `docs/play-store/phone/listing.md`, `docs/play-store/data-safety-tubeguard.md`
+- Modify in the TubeGuard repo: the web app's plan page and pool display
+
+**Approach:**
+1. One sentence everywhere: "Shows and films are always checked and never count toward your hours."
+2. The plan tables show the per-kid prices and hours from the cost savings plan, with shows and films as their own row marked unlimited.
+3. The privacy texts and Data safety answers list what is sent for a show or film: the app, the title, the show and the length.
+4. Wording follows `CLAUDE.md`: plain words a parent understands, no em dashes.
+
+**Test expectation:** none, page and document text. The page's existing tests or checks, if any, keep passing.
+
+**Verification:** the marketing page and both listings state the rule and match the prices in the cost savings plan, and no page still says nothing is read from other apps.
 
 ---
 
