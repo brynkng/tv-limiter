@@ -86,4 +86,11 @@ class OutcomeWireTest {
         val shorts = OutcomeWire.parse("""{"outcome":{"decided":true,"outcome":"over","kind":"shorts_blocked","value":"shorts","level":null,"ageBand":null,"request":null}}""")!!
         assertEquals(OverKind.SHORTS_BLOCKED, shorts.kind)
     }
+
+    @Test
+    fun `a channel left out by allowlist mode is read as a block`() {
+        val blocked = OutcomeWire.parse("""{"outcome":{"decided":true,"outcome":"over","kind":"not_allowed","value":"allowlist","level":null,"ageBand":null,"request":null}}""")!!
+        assertEquals(OverKind.NOT_ALLOWED, blocked.kind)
+        assertTrue(blocked.isOver)
+    }
 }

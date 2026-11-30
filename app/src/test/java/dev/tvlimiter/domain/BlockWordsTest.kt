@@ -63,5 +63,6 @@ class BlockWordsTest {
     @Test
     fun `a Short says Shorts are turned off`() {
         assertEquals("Shorts are turned off.", BlockWords.reason(OverKind.SHORTS_BLOCKED, null, null))
+        assertEquals("Your parent picks which channels you can watch.", BlockWords.reason(OverKind.NOT_ALLOWED, null, null))
     }
 }
