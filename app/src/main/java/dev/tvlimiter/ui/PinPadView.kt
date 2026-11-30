@@ -1,7 +1,6 @@
 package dev.tvlimiter.ui
 
 import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -10,9 +9,12 @@ import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import dev.tvlimiter.R
 import dev.tvlimiter.domain.Arrow
+import dev.tvlimiter.domain.LaserShield
 import dev.tvlimiter.domain.PasskeyState
 import dev.tvlimiter.domain.PinCheck
 import java.util.concurrent.Executors
@@ -24,7 +26,8 @@ import java.util.concurrent.Executors
  * number keys and OK are swallowed.
  *
  * Checking a code hashes it, which is slow on a TV, so the check runs on a background thread.
- * Meanwhile all circles stay filled and the hint says it is checking; keys are ignored.
+ * Meanwhile all circles stay filled behind a shield with lasers bouncing off it, the hint says it
+ * is checking, and keys are ignored.
  */
 class PinPadView(context: Context) : LinearLayout(context) {
     private val state = PasskeyState()
@@ -40,12 +43,12 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     /** True while a wrong code shakes the circles, before they clear. */
     private var wrong = false
-    private val pulse = ObjectAnimator.ofFloat(circles, ALPHA, 1f, 0.4f).apply {
-        duration = 450
-        repeatCount = ValueAnimator.INFINITE
-        repeatMode = ValueAnimator.REVERSE
-    }
-    private val startPulse = Runnable { pulse.start() }
+    private val lasers = LaserShieldView(context)
+    private val startLasers = Runnable { lasers.start() }
+
+    /** A finished check waiting for the lasers to have been on screen long enough. */
+    private var waiting: (() -> Unit)? = null
+    private val finishWaiting = Runnable { flush() }
 
     private val countdown = object : Runnable {
         override fun run() {
@@ -69,9 +72,14 @@ class PinPadView(context: Context) : LinearLayout(context) {
         defaultFocusHighlightEnabled = false
         repeat(PasskeyState.LENGTH) {
             val size = context.dp(CIRCLE_DP)
-            circles.addView(View(context), LayoutParams(size, size).apply { marginEnd = context.dp(16) })
+            circles.addView(View(context), LayoutParams(size, size).apply { if (it < PasskeyState.LENGTH - 1) marginEnd = context.dp(16) })
         }
-        addView(circles)
+        // The lasers are taller than the circles and draw past this view, so the layout never moves.
+        clipChildren = false
+        val stage = FrameLayout(context).apply { clipChildren = false }
+        stage.addView(lasers, FrameLayout.LayoutParams(context.dp(LaserShieldView.WIDTH_DP), context.dp(LaserShieldView.HEIGHT_DP), Gravity.CENTER))
+        stage.addView(circles, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        addView(stage, LayoutParams(-2, context.dp(CIRCLE_DP)))
         addView(hint.also { it.margins(context, top = 24) })
         addView(feedback.also { it.margins(context, top = 16) })
         render()
@@ -170,29 +178,50 @@ class PinPadView(context: Context) : LinearLayout(context) {
         checking = true
         feedback.text = ""
         render()
-        // A quick check finishes before the pulse would start, so nothing flickers.
-        postDelayed(startPulse, PULSE_DELAY_MILLIS)
+        // A step with nothing to check finishes before the lasers would start, so nothing flickers.
+        postDelayed(startLasers, LASER_DELAY_MILLIS)
         worker.execute {
             val started = SystemClock.elapsedRealtime()
             val show = onSubmit(code)
             Log.i(TAG, "Passkey check took ${SystemClock.elapsedRealtime() - started} ms")
             main.post {
-                // Keep the circles full; the result decides what comes next (a new screen or a shake).
-                checking = false
-                holding = true
-                removeCallbacks(startPulse)
-                pulse.cancel()
-                circles.alpha = 1f
-                render()
-                show()
+                removeCallbacks(startLasers)
+                waiting = show
+                val hold = if (lasers.running && windowVisibility == VISIBLE) LaserShield.holdMs(lasers.shownMs) else 0
+                if (hold > 0) postDelayed(finishWaiting, hold) else flush()
             }
         }
     }
 
+    /** Moves on with the finished check, if there is one. */
+    private fun flush() {
+        removeCallbacks(finishWaiting)
+        val show = waiting ?: return
+        waiting = null
+        // Keep the circles full; the result decides what comes next (a new screen or a shake).
+        checking = false
+        holding = true
+        lasers.stop()
+        render()
+        show()
+    }
+
+    /** Leaving the screen ends the wait. It is posted because moving on can replace the views being told about this. */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) main.post(finishWaiting)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        (parent as? ViewGroup)?.clipChildren = false
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(countdown)
-        removeCallbacks(startPulse)
-        pulse.cancel()
+        removeCallbacks(startLasers)
+        main.post(finishWaiting)
+        lasers.stop()
         super.onDetachedFromWindow()
     }
 
@@ -212,7 +241,7 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     private companion object {
         const val CIRCLE_DP = 28
-        const val PULSE_DELAY_MILLIS = 150L
+        const val LASER_DELAY_MILLIS = 60L
         const val SHAKE_MILLIS = 420L
         const val TAG = "PinPadView"
         val HINT = "Press ${PasskeyState.LENGTH} arrow buttons on the remote"
