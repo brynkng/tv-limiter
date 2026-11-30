@@ -6,8 +6,6 @@ import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.PinRecord
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.service.TrackingService
-import dev.tvlimiter.ui.AppPickerActivity
-import dev.tvlimiter.ui.BlockActivity
 
 /** The TV's settings for the sync, read and written through the same repositories the rest of the app uses. */
 class RepositorySettings(context: Context) : LocalSettings {
@@ -33,8 +31,8 @@ class RepositorySettings(context: Context) : LocalSettings {
     override fun apps(): List<InstalledApp> {
         val pm = app.packageManager
         val homes = TrackingService.homePackages(pm)
-        return AppPickerActivity.launchablePackages(pm, app.packageName)
+        return InstalledApps.launchablePackages(pm, app.packageName)
             .filter { it !in homes }
-            .map { InstalledApp(it, BlockActivity.appLabel(pm, it)) }
+            .map { InstalledApp(it, InstalledApps.label(pm, it)) }
     }
 }

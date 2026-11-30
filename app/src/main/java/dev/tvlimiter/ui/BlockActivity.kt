@@ -3,7 +3,6 @@ package dev.tvlimiter.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -11,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.tvlimiter.R
+import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.UsageRepository
@@ -85,7 +85,7 @@ class BlockActivity : Activity() {
             weekday = usage::weekday,
             recordGrant = usage::grant,
             guard = PinRepository.guard(this),
-            appLabel = { appLabel(packageManager, it) },
+            appLabel = { InstalledApps.label(packageManager, it) },
             startParentMode = ParentMode.shared::start,
         )
         render()
@@ -212,11 +212,5 @@ class BlockActivity : Activity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
 
         private fun profileOf(intent: Intent): String = intent.getStringExtra(EXTRA_PROFILE) ?: Profiles.DEFAULT_ID
-
-        fun appLabel(pm: PackageManager, packageName: String): String = try {
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        } catch (e: PackageManager.NameNotFoundException) {
-            packageName
-        }
     }
 }

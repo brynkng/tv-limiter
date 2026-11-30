@@ -30,6 +30,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
+        android:name=".TvLimiterApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="false"
         android:banner="@drawable/banner"

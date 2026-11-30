@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import dev.tvlimiter.BuildConfig
 import dev.tvlimiter.data.BlockCacheRepository
 import dev.tvlimiter.data.ConsentRepository
 import dev.tvlimiter.data.FlushResult
@@ -71,10 +70,10 @@ object TubeGuard {
     private const val JOB_RETRY = 7002
     private const val HEARTBEAT_EVERY_MS = 4 * 60 * 60 * 1000L
 
-    val enabled: Boolean get() = BuildConfig.TUBEGUARD_URL.isNotEmpty()
+    val enabled: Boolean get() = HostApp.current.tubeguardUrl.isNotEmpty()
 
     private val worker = Executors.newSingleThreadExecutor()
-    private val transport: TubeGuardTransport by lazy { HttpTransport(BuildConfig.TUBEGUARD_URL) }
+    private val transport: TubeGuardTransport by lazy { HttpTransport(HostApp.current.tubeguardUrl) }
     private var uploader: ReportUploader? = null
     private var spanUploader: SpanUploader? = null
     private var usageUploader: UsageUploader? = null
@@ -350,7 +349,7 @@ object TubeGuard {
     internal fun heartbeatNow(context: Context): Boolean = synchronized(this) {
         if (!isConnected(context)) return true
         val token = TubeGuardLinkRepository.get(context).current().deviceToken
-        val body = TubeGuardWire.heartbeatBody(PermissionStatus.hasNotificationAccess(context), BuildConfig.VERSION_NAME)
+        val body = TubeGuardWire.heartbeatBody(PermissionStatus.hasNotificationAccess(context), HostApp.current.versionName)
         var children: List<TubeGuardChild>? = null
         var shortsBlocked: Boolean? = null
         val outcome = try {
@@ -435,7 +434,7 @@ object TubeGuard {
      */
     fun startSignIn(context: Context, nowMs: Long): StartResult {
         if (!enabled) return StartResult.Unreachable
-        val body = TubeGuardWire.deviceAuthBody(deviceName(context), TimeZone.getDefault().id, BuildConfig.VERSION_NAME)
+        val body = TubeGuardWire.deviceAuthBody(deviceName(context), TimeZone.getDefault().id, HostApp.current.versionName)
         val reply = try {
             transport.post(TubeGuardWire.DEVICE_AUTH, null, body)
         } catch (e: IOException) {

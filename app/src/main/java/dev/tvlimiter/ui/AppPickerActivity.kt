@@ -1,7 +1,5 @@
 package dev.tvlimiter.ui
 
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.Gravity
@@ -11,6 +9,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.tvlimiter.R
+import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.Limit
@@ -30,8 +29,8 @@ class AppPickerActivity : GuardedActivity() {
         content.addView(label("Which app should have a limit?", sizeSp = 34f, bold = true))
         val usage = UsageRepository.get(this, profileId).today()
         val limited = LimitsRepository.get(this, profileId).all().map { it.id }.toSet()
-        val apps = launchablePackages(packageManager, packageName)
-            .map { it to BlockActivity.appLabel(packageManager, it) }
+        val apps = InstalledApps.launchablePackages(packageManager, packageName)
+            .map { it to InstalledApps.label(packageManager, it) }
             .sortedWith(compareByDescending<Pair<String, String>> { usage.secondsFor(it.first) }.thenBy { it.second.lowercase() })
         if (apps.isEmpty()) {
             content.addView(label("No apps found.", colorId = R.color.muted).margins(this, top = 16))
@@ -117,12 +116,5 @@ class AppPickerActivity : GuardedActivity() {
     companion object {
         private const val COLUMNS = 4
         private const val TILE_WIDTH = 188
-
-        fun launchablePackages(pm: PackageManager, ownPackage: String): Set<String> =
-            listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
-                .flatMap { category -> pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0) }
-                .map { it.activityInfo.packageName }
-                .filter { it != ownPackage }
-                .toSet()
     }
 }

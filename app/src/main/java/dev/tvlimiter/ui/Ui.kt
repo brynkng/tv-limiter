@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.R
 import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.LimitScope
@@ -182,14 +183,5 @@ internal fun Activity.scrollScreen(): LinearLayout {
 
 internal fun Context.limitName(limit: Limit): String = when (val scope = limit.scope) {
     LimitScope.WholeTv -> "TV time"
-    is LimitScope.App -> BlockActivity.appLabel(packageManager, scope.packageName)
-}
-
-internal fun formatMinutes(seconds: Long): String {
-    val minutes = (seconds.coerceAtLeast(0) + 59) / 60
-    return when {
-        minutes < 60 -> "$minutes min"
-        minutes % 60 == 0L -> "${minutes / 60} h"
-        else -> "${minutes / 60} h ${minutes % 60} min"
-    }
+    is LimitScope.App -> InstalledApps.label(packageManager, scope.packageName)
 }

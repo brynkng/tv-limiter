@@ -11,7 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
-import dev.tvlimiter.R
+import dev.tvlimiter.core.R
 import dev.tvlimiter.domain.NotificationAccessGuide
 
 /** Whether the permissions TV Limiter uses are granted, and how to grant them. */

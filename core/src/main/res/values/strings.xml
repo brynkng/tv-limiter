@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Each app can override these with its own wording. -->
+    <string name="tracking_channel">Screen time tracking</string>
+    <string name="tracking_notification">TV Limiter is counting screen time</string>
+    <string name="monitored_notification">Monitored by your family\'s TubeGuard parent app</string>
+    <string name="tubeguard_listener_class" translatable="false">dev.tvlimiter.service.WatchListener</string>
+</resources>

@@ -6,7 +6,7 @@ import dev.tvlimiter.domain.LimitEvaluator
 import java.time.DayOfWeek
 
 /** How one limit stands today, as the home list and the edit screen show it. */
-internal data class LimitSummary(val status: String, val fraction: Float?, val exhausted: Boolean, val added: String?) {
+data class LimitSummary(val status: String, val fraction: Float?, val exhausted: Boolean, val added: String?) {
     companion object {
         fun of(limit: Limit, usage: DayUsage, day: DayOfWeek): LimitSummary {
             val used = formatMinutes(usage.usedSeconds(limit))

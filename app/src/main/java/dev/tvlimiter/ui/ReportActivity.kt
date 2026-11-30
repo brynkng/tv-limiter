@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import dev.tvlimiter.R
+import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.data.HistoryRepository
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.ReportPeriod
@@ -138,7 +139,7 @@ class ReportActivity : GuardedActivity() {
         }
         val most = top.first().second.toFloat()
         top.forEach { (pkg, seconds) ->
-            val name = appNames.getOrPut(pkg) { BlockActivity.appLabel(packageManager, pkg) }
+            val name = appNames.getOrPut(pkg) { InstalledApps.label(packageManager, pkg) }
             val item = column()
             val colorId = colorFor(pkg)
             val line = row().apply { gravity = Gravity.CENTER_VERTICAL }

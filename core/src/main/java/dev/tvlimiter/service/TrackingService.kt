@@ -19,7 +19,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import dev.tvlimiter.R
+import dev.tvlimiter.core.R
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
@@ -31,8 +31,6 @@ import dev.tvlimiter.domain.Allowances
 import dev.tvlimiter.domain.ParentMode
 import dev.tvlimiter.domain.Viewer
 import dev.tvlimiter.domain.ViewerGate
-import dev.tvlimiter.ui.BlockActivity
-import dev.tvlimiter.ui.WhoActivity
 
 /**
  * Polls usage events, charges foreground time, and covers an app with the block screen when it
@@ -152,14 +150,14 @@ class TrackingService : Service() {
     private fun showBlock(pkg: String, profileId: String) {
         // Re-launch whenever the block screen isn't showing, so reopening the app is covered on
         // the next tick. A launch that lands while it is already up is ignored by BlockActivity.
-        if (BlockActivity.visible) return
-        startActivity(BlockActivity.intent(this, pkg, profileId))
+        if (HostApp.current.blockShowing) return
+        startActivity(HostApp.current.blockScreen(this, pkg, profileId))
     }
 
     /** Covers [pkg] (or the home screen, when null) with the picker unless it is already up. */
     private fun showPicker(pkg: String?) {
-        if (WhoActivity.visible) return
-        startActivity(WhoActivity.intent(this, pkg))
+        if (HostApp.current.whoShowing) return
+        startActivity(HostApp.current.whoScreen(this, pkg))
     }
 
     private fun queryEvents(begin: Long, end: Long): List<AppEvent> {
