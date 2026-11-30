@@ -19,19 +19,19 @@ import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.service.TubeGuard
-import dev.tvlimiter.domain.AgeBand
+import dev.tvlimiter.domain.AgeRange
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.Profiles
 
 /**
- * Adds or edits one child's profile: the name, the age group, the passkey, the TubeGuard child it reports for, and deleting it.
+ * Adds or edits one child's profile: the name, the age range (optional), the passkey, the TubeGuard child it reports for, and deleting it.
  * A new profile starts with a copy of the shared limits.
  */
 class ProfileEditorActivity : GuardedActivity() {
     private lateinit var content: LinearLayout
     private var profileId: String? = null
     private var draftName = ""
-    private var draftBand = AgeBand.YOUNG
+    private var draftAge: AgeRange? = null
     private var confirmingDelete = false
     private var nameField: EditText? = null
 
@@ -78,7 +78,7 @@ class ProfileEditorActivity : GuardedActivity() {
         if (profile != null && confirmingDelete) return confirmDelete(profile)
         if (profile != null) {
             draftName = profile.name
-            draftBand = profile.band
+            draftAge = profile.ageRange
         }
 
         content.addView(label(profile?.name ?: "Add a profile", sizeSp = 34f, bold = true))
@@ -88,15 +88,16 @@ class ProfileEditorActivity : GuardedActivity() {
         nameField = name
         content.addView(name, LinearLayout.LayoutParams(dp(480), -2).apply { topMargin = dp(10) })
 
-        content.addView(label("Age", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 32))
-        content.addView(label("Only young children can start watching without a passkey.", sizeSp = 15f, colorId = R.color.muted))
-        val bands = row().apply { clipChildren = false }
-        AgeBand.entries.forEach { band ->
-            val text = if (band == draftBand) "✓ ${band.label}" else band.label
-            val button = tvButton(text) { pickBand(band) }.apply { tag = band.name }
-            bands.addView(button.margins(this, end = 12))
+        content.addView(label("Age range", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 32))
+        content.addView(label("Optional. Leave it on Not set to skip.", sizeSp = 15f, colorId = R.color.muted))
+        val ages = row().apply { clipChildren = false }
+        (AgeRange.entries + listOf(null)).forEach { range ->
+            val name = range?.label ?: "Not set"
+            val text = if (range == draftAge) "✓ $name" else name
+            val button = tvButton(text) { pickAge(range) }.apply { tag = ageTag(range) }
+            ages.addView(button.margins(this, end = 12))
         }
-        content.addView(bands.margins(this, top = 12))
+        content.addView(ages.margins(this, top = 12))
 
         if (profile == null) {
             content.addView(tvButton("Add this profile") { add() }.margins(this, top = 36))
@@ -110,7 +111,7 @@ class ProfileEditorActivity : GuardedActivity() {
         if (profile.id != Profiles.DEFAULT_ID) {
             content.addView(tvButton("Delete this profile") { askDelete() }.apply { tag = TAG_DELETE }.margins(this, top = 36))
         }
-        (focusTag?.let { content.findViewWithTag<View>(it) } ?: bands.getChildAt(draftBand.ordinal)).requestFocus()
+        (focusTag?.let { content.findViewWithTag<View>(it) } ?: ages.findViewWithTag<View>(ageTag(draftAge))).requestFocus()
     }
 
     private fun nameField() = EditText(this).apply {
@@ -144,13 +145,15 @@ class ProfileEditorActivity : GuardedActivity() {
         if (typed.isNotEmpty() && typed != profile.name) ProfilesRepository.get(this).upsert(profile.copy(name = typed))
     }
 
-    private fun pickBand(band: AgeBand) {
+    private fun pickAge(range: AgeRange?) {
         saveName()
-        draftBand = band
+        draftAge = range
         val profile = profile()
-        if (profile != null && profile.band != band) ProfilesRepository.get(this).upsert(profile.copy(band = band))
-        build(focusTag = band.name)
+        if (profile != null && profile.ageRange != range) ProfilesRepository.get(this).upsert(profile.withAgeRange(range))
+        build(focusTag = ageTag(range))
     }
+
+    private fun ageTag(range: AgeRange?) = TAG_AGE + (range?.name ?: "none")
 
     private fun add() {
         saveName()
@@ -159,7 +162,7 @@ class ProfileEditorActivity : GuardedActivity() {
             nameField?.requestFocus()
             return
         }
-        val profile = ProfilesRepository.add(this, draftName, draftBand)
+        val profile = ProfilesRepository.add(this, draftName, draftAge)
         profileId = profile.id
         intent.putExtra(EXTRA_PROFILE, profile.id)
         build()
@@ -248,6 +251,7 @@ class ProfileEditorActivity : GuardedActivity() {
         private const val EXTRA_PROFILE = "profile"
         private const val TAG_DELETE = "delete"
         private const val TAG_CHILD = "child:"
+        private const val TAG_AGE = "age:"
         private const val MAX_NAME = 20
 
         /** Edits the profile [profileId], or adds a new one when it is null. */

@@ -2,6 +2,7 @@ package dev.tvlimiter.data
 
 import android.content.Context
 import dev.tvlimiter.domain.AgeBand
+import dev.tvlimiter.domain.AgeRange
 import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.ProfileLinks
@@ -53,9 +54,10 @@ class ProfilesRepository(private val store: JsonFileStore<ProfilesFile>) {
         }
 
         /** Adds a profile whose limits and bedtime start as a copy of the default profile's. */
-        fun add(context: Context, name: String, band: AgeBand): Profile {
+        fun add(context: Context, name: String, ageRange: AgeRange?): Profile {
             val repo = get(context)
-            val profile = Profile(Profiles.newId(repo.profiles().map { it.id }.toSet()), name, band)
+            // A skipped age keeps the band a new profile always started with.
+            val profile = Profile(Profiles.newId(repo.profiles().map { it.id }.toSet()), name, AgeBand.YOUNG).withAgeRange(ageRange)
             val shared: List<Limit> = LimitsRepository.get(context).all()
             LimitsRepository.get(context, profile.id).replaceAll(shared)
             BedtimeRepository.get(context, profile.id).replace(BedtimeRepository.get(context).bedtime())
