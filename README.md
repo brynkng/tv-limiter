@@ -56,7 +56,7 @@ You need Android Studio's bundled JDK 21 (the system default Java may be older).
 ```sh
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew assembleGithubDebug        # builds app/build/outputs/apk/github/debug/app-github-debug.apk
-./gradlew testGithubDebugUnitTest    # runs the unit tests on your computer
+./gradlew :core:testDebugUnitTest testGithubDebugUnitTest    # runs the unit tests on your computer
 ```
 
 There are two versions of the app. `github` has the donation button and `play` does not; otherwise they are the same.
@@ -150,14 +150,14 @@ This clears the passkey and all limits. Grant the two permissions again afterwar
 ## Project layout
 
 ```text
-app/src/main/java/dev/tvlimiter/
+core/src/main/java/dev/tvlimiter/   code any TV Limiter app can share
   domain/   limits, weekday tables, the tightest-limit evaluation, usage counting, passkey hashing, passkey entry state
   data/     JSON files for limits, today's usage and the passkey, written atomically
-  service/  the tracking service, foreground app detection, boot start
+  service/  the tracking service, foreground app detection, boot start, TubeGuard
+  ui/       the screens' logic (view models), which has no Android views
+core/src/test/java/dev/tvlimiter/   unit tests that run on your computer
+app/src/main/java/dev/tvlimiter/    the TV app
   ui/       settings screens, the block screen, passkey entry, the screen time report
-app/src/github/  the donation screen, in the GitHub version only
-app/src/play/    an empty stand-in for it in the Google Play version
-app/src/test/java/dev/tvlimiter/  unit tests that run on your computer
 docs/       privacy policy (served by GitHub Pages), Play Store listing, ideation and the implementation plan
 ```
 
