@@ -20,7 +20,7 @@ internal object Qr {
         return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
     }
 
-    /** The code on a light rounded card, about [sizeDp] across plus its padding, as the donate screen shows it. */
+    /** The code on a light rounded card, about [sizeDp] across plus its padding. */
     fun view(context: Context, text: String, sizeDp: Int = 280): ImageView {
         val size = context.dp(sizeDp)
         return ImageView(context).apply {

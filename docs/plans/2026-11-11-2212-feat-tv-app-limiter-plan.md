@@ -84,11 +84,14 @@ The owner wants the control that TVGuard-style apps provide: a daily allowance p
 
 **Deferred to Follow-Up Work:**
 
-- Warnings before time runs out, and a short grace period to finish an episode (ideation I5).
-- App groups sharing one budget. These fit the model as another scope value, but need their own picker UI.
-- Bedtime windows (a time-of-day lockout using the same weekday table).
-- One-time override codes and recovery codes (ideation I7), and a forgotten-PIN path. Until that exists, recovery means clearing the app's data through `adb`, which also clears the limits.
-- Android phone and tablet app (planned 2026-11-29). TubeGuard plans a child app for Android phones and tablets with the same features as this app and the browser extension, built on this app's domain code and its notification listener approach. See "Deferred to Follow-Up Work" in tubeguard's docs/plans/2026-11-22-1946-feat-family-youtube-monitor-plan.md.
+Status as of 2026-11-29:
+
+- Warnings before time runs out, and a short grace period to finish an episode (ideation I5). Done: notices 10, 5 and 1 minutes before a block, and an option to finish the show that was on, both stored in `options.json`. Not yet tried on a real TV.
+- App groups sharing one budget. These fit the model as another scope value, but need their own picker UI. Not started.
+- Bedtime windows (a time-of-day lockout using the same weekday table). Done: a bedtime per profile that blocks the TV, with a "stay on" choice for the parent on the block screen. Not yet tried on a device.
+- One-time override codes and recovery codes (ideation I7), and a forgotten-PIN path. Recovery codes are done. One-time override codes are not started.
+- Locking the TV's own Settings app behind the parent passkey. Done, on by default, with an option in the Advanced group on the settings screen. Not yet tried on a real TV.
+- Android phone and tablet app (planned 2026-11-29; the shared code is now in a `:core` module). TubeGuard plans a child app for Android phones and tablets with the same features as this app and the browser extension, built on this app's domain code and its notification listener approach. See "Deferred to Follow-Up Work" in tubeguard's docs/plans/2026-11-22-1946-feat-family-youtube-monitor-plan.md.
 - Fire TV support (deferred 2026-11-29). Fire OS 7 (Android 9) and Fire OS 8 (Android 11) devices will most likely run the app, but only with adb setup: Fire TV has no notification access screen, so access is granted with `adb shell cmd notification allow_listener`, and usage access and the overlay with the `appops` commands in the README. Not yet proven: whether the Fire TV YouTube app (`com.amazon.firetv.youtube`) puts the title and channel in its media session. Check it on a real stick with `adb shell dumpsys media_session` while a video plays before building anything. If that works, the build is about one to two days: on-screen adb steps in place of the "unsupported" notification access message, a check that the leanback setting doesn't hide the app, and device testing. The Amazon Appstore is unlikely to accept an app that needs adb, so it would ship as the sideloaded GitHub build. Vega OS devices (Fire TV Stick 4K Select, Stick HD 2026, 3rd gen Stick 4K, and every future stick) are a dead end: they run no Android apps and offer no way to read another app's playback.
 
 ### Assumptions
@@ -329,7 +332,7 @@ U1 first. U2 and U4 are independent after U1. U3 needs U2. U5 needs U2 and U3. U
 
 These touch the Product Contract or need the user's answer, so they were not changed in the plan. The build follows the plan as written.
 
-- **Tampering through the TV's own Settings.** Clear storage resets the PIN (the next launch offers setup to whoever holds the remote), and Force stop or revoking usage access or overlay stops tracking. Settings is never blocked until TV time runs out, and the Deferred item's "through `adb`" understates how easy clearing data is. Options: put the system Settings package behind the PIN (block screen with a PIN prompt), let the picker offer Settings for a 0-minute limit, or accept it as a non-goal. For now the README documents it.
+- **Tampering through the TV's own Settings.** (Answered 2026-11-29: the TV's Settings app now asks for the parent passkey, on by default. Settings can still show for up to 2 seconds before it is covered.) Clear storage resets the PIN (the next launch offers setup to whoever holds the remote), and Force stop or revoking usage access or overlay stops tracking. Settings is never blocked until TV time runs out, and the Deferred item's "through `adb`" understates how easy clearing data is. Options: put the system Settings package behind the PIN (block screen with a PIN prompt), let the picker offer Settings for a 0-minute limit, or accept it as a non-goal. For now the README documents it.
 - **Which arrow masking was meant.** R9 shows one arrow per entered digit in the field. The user may instead have meant digits assigned to D-pad directions, so that the entry itself is a sequence of arrow presses. Confirm before more work goes into the pad.
 - **The screen is visible to the viewer.** The pad highlights the chosen digit cell on screen, so someone watching the TV can read the PIN. A stronger pad would hide cell labels while the cursor moves. For now the README says to enter the PIN out of sight.
 - **R4 versus the stall cap.** KTD3 drops time beyond 2 polling intervals after a service stall, while R4 says every minute counts. The cap was kept. Say if stall time should be charged instead.

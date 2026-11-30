@@ -187,7 +187,7 @@ class VideoBlockActivity : Activity() {
             val check = model.checkPin(pin)
             val show = {
                 model.applyCheck(check)
-                if (check == PinCheck.Ok) render() else pad.showResult(check)
+                if (check == PinCheck.Ok) pad.unlock { render() } else pad.showResult(check)
             }
             show
         }

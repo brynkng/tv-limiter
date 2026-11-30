@@ -4,10 +4,12 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.FrameLayout
 import dev.tvlimiter.R
+import android.content.Intent
 import dev.tvlimiter.data.PinRepository
+import dev.tvlimiter.data.RecoveryRepository
 import dev.tvlimiter.domain.PinCheck
 
-/** Asks for the PIN before the limits can be changed. */
+/** Asks for the PIN before the limits can be changed. With recovery codes saved, OK opens the screen that takes one. */
 class PinGateActivity : TrackedActivity() {
     private lateinit var pad: PinPadView
 
@@ -19,16 +21,44 @@ class PinGateActivity : TrackedActivity() {
             val check = guard.check(pin)
             val show = {
                 if (check == PinCheck.Ok) {
-                    SettingsUnlock.shared.unlock()
-                    setResult(RESULT_OK)
-                    finishIntoSkeleton(Skeleton.from(intent))
+                    pad.unlock {
+                        SettingsUnlock.shared.unlock()
+                        setResult(RESULT_OK)
+                        finishIntoSkeleton(Skeleton.from(intent))
+                    }
                 } else {
                     pad.showResult(check)
                 }
             }
             show
         }
-        setContentView(pinScreen("Parent passkey", pad, note = "Enter it to change your child's limits."))
+        val recovery = RecoveryRepository.guard(this).remaining() > 0
+        if (recovery) {
+            pad.onConfirm {
+                @Suppress("DEPRECATION")
+                startActivityForResult(RecoveryActivity.intent(this), REQUEST_RECOVERY)
+            }
+        }
+        val note = if (recovery) "Enter it to change your child's limits. Forgot it? Press OK to use a recovery code." else "Enter it to change your child's limits."
+        setContentView(pinScreen("Parent passkey", pad, note = note))
+    }
+
+    @Deprecated("Framework activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQUEST_RECOVERY) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        // A recovery code unlocked the settings, so this screen is done too.
+        if (resultCode == RESULT_OK) {
+            setResult(RESULT_OK)
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        } else {
+            pad.open()
+        }
     }
 
     @Deprecated("Back clears a partial entry before leaving")
@@ -36,6 +66,10 @@ class PinGateActivity : TrackedActivity() {
         if (pad.handleBack()) return
         setResult(RESULT_CANCELED)
         finish()
+    }
+
+    private companion object {
+        const val REQUEST_RECOVERY = 44
     }
 }
 

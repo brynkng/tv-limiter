@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "tv-limiter"
-include(":app")
+include(":app", ":core")
