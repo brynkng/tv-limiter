@@ -32,6 +32,26 @@ class ProfilesTest {
     }
 
     @Test
+    fun `an age range sets the band older TubeGuard builds know, and skipping it keeps the band`() {
+        assertEquals(
+            listOf(AgeBand.YOUNG, AgeBand.OLDER, AgeBand.OLDER, AgeBand.TEEN),
+            AgeRange.entries.map { young.withAgeRange(it).band },
+        )
+        val older = teen.withAgeRange(AgeRange.AGE_7_TO_9)
+        assertEquals(AgeRange.AGE_7_TO_9, older.ageRange)
+        val skipped = older.withAgeRange(null)
+        assertEquals(null, skipped.ageRange)
+        assertEquals(AgeBand.OLDER, skipped.band)
+    }
+
+    @Test
+    fun `the age shows the range, or nothing when skipped`() {
+        assertEquals("10 to 12", young.withAgeRange(AgeRange.AGE_10_TO_12).ageLabel())
+        assertEquals("", young.ageLabel())
+        assertEquals("Age not set", young.ageLabel(none = "Age not set"))
+    }
+
+    @Test
     fun `the default profile keeps today's file paths`() {
         val dir = File("/data/files")
         for (name in listOf("limits.json", "usage.json", "history.json", "pin.json")) {
