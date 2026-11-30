@@ -56,4 +56,42 @@ class ProfileChildChoiceTest {
         assertEquals(listOf("*Not linked"), labels(ProfileChildChoice(sam, emptyList(), connected = true)))
         assertTrue(ProfileChildChoice(sam, emptyList(), connected = true).note.contains("hasn't listed"))
     }
+
+    @Test
+    fun `the name is locked while connected and linked to a listed child`() {
+        val linked = sam.copy(tubeGuardChildId = "c2")
+        val choice = ProfileChildChoice(linked, listOf(ana, ben), connected = true)
+        assertTrue(choice.nameLocked)
+        assertEquals("Comes from TubeGuard. To change it, rename Ben in the TubeGuard app.", choice.nameNote)
+    }
+
+    @Test
+    fun `the name is not locked when not connected, not linked, or the child is gone`() {
+        val linked = sam.copy(tubeGuardChildId = "c2")
+        assertFalse(ProfileChildChoice(linked, listOf(ana, ben), connected = false).nameLocked)
+        assertFalse(ProfileChildChoice(sam, listOf(ana, ben), connected = true).nameLocked)
+        assertFalse(ProfileChildChoice(linked, listOf(ana), connected = true).nameLocked)
+    }
+
+    @Test
+    fun `picking a child gives the profile that child's name`() {
+        val picked = ProfileChildChoice(sam, listOf(ana, ben), connected = true).pick("c1")
+        assertEquals("Ana", picked.name)
+        val long = TubeGuardChild("c3", "Anastasia Maria Josephine Smith")
+        assertEquals("Anastasia Maria Jose", ProfileChildChoice(sam, listOf(long), connected = true).pick("c3").name)
+    }
+
+    @Test
+    fun `picking a child with a blank name keeps the profile name`() {
+        val blank = TubeGuardChild("c3", "  ")
+        assertEquals("Sam", ProfileChildChoice(sam, listOf(blank), connected = true).pick("c3").name)
+    }
+
+    @Test
+    fun `picking Not linked keeps the last name`() {
+        val linked = sam.copy(name = "Ben", tubeGuardChildId = "c2")
+        val cleared = ProfileChildChoice(linked, listOf(ana, ben), connected = true).pick(null)
+        assertEquals("Ben", cleared.name)
+        assertNull(cleared.tubeGuardChildId)
+    }
 }

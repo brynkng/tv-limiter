@@ -75,6 +75,18 @@ class ProfilesRepositoryTest {
     }
 
     @Test
+    fun `linked profiles take their child's name, once, and others keep theirs`() {
+        val repo = ProfilesRepository(store())
+        repo.upsert(Profile("a1", "Sam", AgeBand.YOUNG, tubeGuardChildId = "c1", linkChosen = true))
+        val children = listOf(TubeGuardChild("c1", "Ana"), TubeGuardChild("c2", "Ben"))
+        assertTrue(repo.matchChildNames(children))
+        val reread = ProfilesRepository(store())
+        assertEquals("Ana", reread.find("a1")!!.name)
+        assertEquals("Kids", reread.find(Profiles.DEFAULT_ID)!!.name)
+        assertFalse("nothing changes the second time", repo.matchChildNames(children))
+    }
+
+    @Test
     fun `the default profile stays when others are removed`() {
         val repo = ProfilesRepository(store())
         repo.upsert(Profile("a1", "Sam", AgeBand.YOUNG))

@@ -34,6 +34,14 @@ class ProfilesRepository(private val store: JsonFileStore<ProfilesFile>) {
         true
     }
 
+    /** Gives every profile linked to a listed child that child's name. Returns true if any changed. */
+    fun matchChildNames(children: List<TubeGuardChild>): Boolean = synchronized(lock) {
+        val renamed = ProfileLinks.withChildNames(current().profiles, children)
+        if (renamed.isEmpty()) return@synchronized false
+        save(renamed.fold(current()) { file, profile -> file.withProfile(profile) })
+        true
+    }
+
     fun remove(id: String) = synchronized(lock) { save(current().without(id)) }
 
     private fun save(file: ProfilesFile) {

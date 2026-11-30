@@ -26,4 +26,24 @@ object ProfileLinks {
         if (only.id != Profiles.DEFAULT_ID || only.linkChosen || linkedChild(only, children) != null) return null
         return only.copy(tubeGuardChildId = child.id)
     }
+
+    /**
+     * The profile name for a TubeGuard child: trimmed, cut to [Profiles.MAX_NAME] UTF-16 units without
+     * leaving half of an emoji, trimmed again. Null when nothing is left, which means keep the profile's
+     * current name. TubeGuard's server uses the same rule (profileNameFor), so the two never disagree.
+     */
+    fun nameFor(childName: String): String? {
+        var name = childName.trim().take(NAME_UNITS)
+        if (name.isNotEmpty() && name.last().isHighSurrogate()) name = name.dropLast(1)
+        return name.trim().ifEmpty { null }
+    }
+
+    /** The profiles whose name should change to their linked child's name, already renamed. */
+    fun withChildNames(profiles: List<Profile>, children: List<TubeGuardChild>): List<Profile> =
+        profiles.mapNotNull { profile ->
+            val name = linkedChild(profile, children)?.let { nameFor(it.name) } ?: return@mapNotNull null
+            if (name == profile.name) null else profile.copy(name = name)
+        }
+
+    private const val NAME_UNITS = 20
 }

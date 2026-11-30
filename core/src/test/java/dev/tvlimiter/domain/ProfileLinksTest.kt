@@ -52,4 +52,67 @@ class ProfileLinksTest {
         val relinked = ProfileLinks.autoLinked(listOf(kids.copy(tubeGuardChildId = "gone")), listOf(ben))
         assertEquals("c2", relinked?.tubeGuardChildId)
     }
+
+    @Test
+    fun `a child's name becomes the profile name, trimmed`() {
+        assertEquals("Mia", ProfileLinks.nameFor("  Mia "))
+    }
+
+    @Test
+    fun `the profile name stops at 20 characters`() {
+        assertEquals("a".repeat(20), ProfileLinks.nameFor("a".repeat(20)))
+        assertEquals("a".repeat(20), ProfileLinks.nameFor("a".repeat(30)))
+        assertEquals("Anastasia Maria Jose", ProfileLinks.nameFor("Anastasia Maria Josephine Smith"))
+    }
+
+    @Test
+    fun `the profile name is trimmed again after the cut`() {
+        assertEquals("a".repeat(19), ProfileLinks.nameFor("a".repeat(19) + " bbb"))
+    }
+
+    @Test
+    fun `the profile name never ends in half of a surrogate pair`() {
+        assertEquals("a".repeat(19), ProfileLinks.nameFor("a".repeat(19) + "\uD83D\uDE00"))
+        assertEquals("a".repeat(18) + "\uD83D\uDE00", ProfileLinks.nameFor("a".repeat(18) + "\uD83D\uDE00"))
+    }
+
+    @Test
+    fun `a blank child name gives no profile name`() {
+        assertNull(ProfileLinks.nameFor(""))
+        assertNull(ProfileLinks.nameFor("   "))
+    }
+
+    @Test
+    fun `linked profiles are renamed to their child`() {
+        val renamed = ProfileLinks.withChildNames(listOf(kids, sam), listOf(ana, ben))
+        assertEquals(listOf(sam.copy(name = "Ben")), renamed)
+    }
+
+    @Test
+    fun `an unlinked profile keeps its name`() {
+        assertEquals(emptyList<Profile>(), ProfileLinks.withChildNames(listOf(kids), listOf(ana, ben)))
+    }
+
+    @Test
+    fun `a profile whose child is not listed keeps its name`() {
+        assertEquals(emptyList<Profile>(), ProfileLinks.withChildNames(listOf(sam), listOf(ana)))
+    }
+
+    @Test
+    fun `a profile that already has its child's name is left out`() {
+        assertEquals(emptyList<Profile>(), ProfileLinks.withChildNames(listOf(sam.copy(name = "Ben")), listOf(ben)))
+    }
+
+    @Test
+    fun `a long child name gives a 20 character profile name`() {
+        val long = TubeGuardChild("c3", "Anastasia Maria Josephine Smith")
+        val renamed = ProfileLinks.withChildNames(listOf(sam.copy(tubeGuardChildId = "c3")), listOf(long))
+        assertEquals("Anastasia Maria Jose", renamed.single().name)
+    }
+
+    @Test
+    fun `a blank child name leaves the profile name alone`() {
+        val blank = TubeGuardChild("c3", "   ")
+        assertEquals(emptyList<Profile>(), ProfileLinks.withChildNames(listOf(sam.copy(tubeGuardChildId = "c3")), listOf(blank)))
+    }
 }
