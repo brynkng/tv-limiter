@@ -207,4 +207,40 @@ class SignInViewModelTest {
         waiting.agreed()
         assertEquals(SignInViewModel.Step.Wait, waiting.tick(100))
     }
+
+    @Test
+    fun `shows the picture to match next to the code`() {
+        assertEquals(SignInViewModel.Step.Start, model.tick(0))
+        model.started(started(0).copy(matchEmoji = "\uD83D\uDC36", matchName = "Dog"), 0)
+        val showing = model.status as SignInViewModel.Status.ShowingCode
+        assertEquals("\uD83D\uDC36", showing.matchEmoji)
+        assertEquals("Dog", showing.matchName)
+    }
+
+    @Test
+    fun `a wrong picture gets a new code by itself and says why`() {
+        start(0)
+        model.polled(poll(5_000), TokenResult.NoMatch, 5_000)
+        assertEquals(SignInViewModel.Status.Starting, model.status)
+        start(6_000)
+        val showing = model.status as SignInViewModel.Status.ShowingCode
+        assertEquals(SignInViewModel.NO_MATCH, showing.notice)
+        // The notice stays while the parent tries the new code.
+        model.polled(poll(11_000), TokenResult.Pending, 11_000)
+        assertEquals(SignInViewModel.NO_MATCH, (model.status as SignInViewModel.Status.ShowingCode).notice)
+    }
+
+    @Test
+    fun `wrong pictures can't make the TV ask for codes forever`() {
+        var now = 0L
+        start(now)
+        repeat(SignInViewModel.MAX_AUTOMATIC_CODES) {
+            now += 5_000
+            model.polled(poll(now), TokenResult.NoMatch, now)
+            start(now)
+        }
+        now += 5_000
+        model.polled(poll(now), TokenResult.NoMatch, now)
+        assertEquals(SignInViewModel.Status.NeedsNewCode, model.status)
+    }
 }

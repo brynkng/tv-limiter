@@ -97,12 +97,46 @@ class DeviceSignInWireTest {
     @Test
     fun `the start body has exactly what the backend reads, and the poll body only the device code`() {
         val start = Json.parseToJsonElement(TubeGuardWire.deviceAuthBody("  Living Room TV ", "Europe/Oslo", "1.4")).jsonObject
-        assertEquals(setOf("name", "platform", "timeZone", "appVersion"), start.keys)
+        assertEquals(setOf("name", "platform", "timeZone", "appVersion", "match"), start.keys)
+        assertEquals("true", start["match"]!!.jsonPrimitive.content)
         assertEquals("Living Room TV", start["name"]!!.jsonPrimitive.content)
         assertEquals("tv", start["platform"]!!.jsonPrimitive.content)
         assertEquals("TV", Json.parseToJsonElement(TubeGuardWire.deviceAuthBody(" ", "UTC", "1")).jsonObject["name"]!!.jsonPrimitive.content)
         assertEquals(TubeGuardWire.MAX_NAME, Json.parseToJsonElement(TubeGuardWire.deviceAuthBody("x".repeat(300), "UTC", "1")).jsonObject["name"]!!.jsonPrimitive.content.length)
         assertEquals("""{"deviceCode":"abc"}""", TubeGuardWire.deviceAuthTokenBody("abc"))
+    }
+
+    @Test
+    fun `a start answer brings the picture to match, and an older backend's answer works without one`() {
+        val withMatch = startBody.replace("\"interval\":5", "\"interval\":5,\"matchEmoji\":\"\uD83D\uDC36\",\"matchName\":\"Dog\"")
+        val started = TubeGuardWire.startResult(200, withMatch, 0) as Started
+        assertEquals("\uD83D\uDC36", started.matchEmoji)
+        assertEquals("Dog", started.matchName)
+        val old = TubeGuardWire.startResult(200, startBody, 0) as Started
+        assertEquals(null, old.matchEmoji)
+        assertEquals(null, old.matchName)
+    }
+
+    @Test
+    fun `an odd picture is left out but the code is still shown`() {
+        val odd = listOf(
+            "\"matchEmoji\":\"${"x".repeat(50)}\",\"matchName\":\"Dog\"",
+            "\"matchEmoji\":\"\uD83D\uDC36\",\"matchName\":\"Tap here: https://x\"",
+            "\"matchEmoji\":\"\uD83D\uDC36\"",
+            "\"matchName\":\"Dog\"",
+        )
+        odd.forEach {
+            val started = TubeGuardWire.startResult(200, startBody.replace("\"interval\":5", "\"interval\":5,$it"), 0) as Started
+            assertEquals(it, null, started.matchEmoji)
+            assertEquals(it, null, started.matchName)
+        }
+    }
+
+    @Test
+    fun `a wrong picture on the phone is told apart from a parent saying no`() {
+        assertEquals(TokenResult.NoMatch, TubeGuardWire.tokenResult(400, """{"error":"access_denied","reason":"no_match"}"""))
+        assertEquals(TokenResult.Denied, TubeGuardWire.tokenResult(400, """{"error":"access_denied","reason":"other"}"""))
+        assertEquals(TokenResult.Unreachable, TubeGuardWire.tokenResult(400, """{"reason":"no_match"}"""))
     }
 
     @Test

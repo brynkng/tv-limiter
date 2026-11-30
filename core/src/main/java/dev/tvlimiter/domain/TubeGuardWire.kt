@@ -135,6 +135,8 @@ object TubeGuardWire {
         put("platform", "tv")
         put("timeZone", timeZone)
         put("appVersion", appVersion)
+        // This build shows a picture the parent matches on their phone.
+        put("match", true)
     }.toString()
 
     /** Asks whether a parent approved the sign-in request [deviceCode] belongs to. */
@@ -241,7 +243,7 @@ object TubeGuardWire {
             "authorization_pending" -> TokenResult.Pending
             "slow_down" -> TokenResult.SlowDown
             "expired_token" -> TokenResult.Expired
-            "access_denied" -> TokenResult.Denied
+            "access_denied" -> if (errorField(body, "reason") == "no_match") TokenResult.NoMatch else TokenResult.Denied
             else -> TokenResult.Unreachable
         }
         status == 429 -> TokenResult.RateLimited
@@ -352,6 +354,11 @@ object TubeGuardWire {
         val expiresIn = seconds("expiresIn")
         // RFC 8628 says to wait 5 seconds when the answer gives no interval.
         val interval = seconds("interval") ?: DEFAULT_INTERVAL_S
+        // The picture is short text; anything long or without its name is left out, and the parent still
+        // gets the code (the web page then shows the pictures, and the parent can't match one).
+        val matchEmoji = text("matchEmoji")?.takeIf { it.length <= MAX_MATCH_EMOJI }
+        val matchName = text("matchName")?.takeIf { it.length <= MAX_MATCH_NAME && it.all(Char::isLetter) }
+        val hasMatch = matchEmoji != null && matchName != null
         if (deviceCode == null || userCode == null || !DeviceSignIn.isCode(userCode) ||
             uri == null || !isWebAddress(uri) || uriComplete == null || !isWebAddress(uriComplete) ||
             expiresIn == null || expiresIn <= 0 || interval <= 0
@@ -365,6 +372,8 @@ object TubeGuardWire {
                 uriComplete = uriComplete,
                 expiresAtMs = nowMs + expiresIn * 1000,
                 intervalMs = interval.coerceAtMost(MAX_INTERVAL_S) * 1000,
+                matchEmoji = if (hasMatch) matchEmoji else null,
+                matchName = if (hasMatch) matchName else null,
             )
         }
     } catch (e: Exception) {
@@ -374,12 +383,16 @@ object TubeGuardWire {
     private fun isWebAddress(uri: String) = uri.startsWith("https://") || uri.startsWith("http://")
 
     private const val DEFAULT_INTERVAL_S = 5L
+    private const val MAX_MATCH_EMOJI = 8
+    private const val MAX_MATCH_NAME = 20
 
     /** A bad answer can't leave the screen waiting forever between polls. */
     private const val MAX_INTERVAL_S = 60L
 
-    private fun errorCode(body: String): String? = try {
-        Json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+    private fun errorCode(body: String): String? = errorField(body, "error")
+
+    private fun errorField(body: String, key: String): String? = try {
+        Json.parseToJsonElement(body).jsonObject[key]?.jsonPrimitive?.contentOrNull
     } catch (e: Exception) {
         null
     }

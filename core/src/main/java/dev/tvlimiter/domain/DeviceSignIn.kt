@@ -28,6 +28,9 @@ data class Started(
     val uriComplete: String,
     val expiresAtMs: Long,
     val intervalMs: Long,
+    /** The picture the parent taps on their phone to show it is this TV, and its name. Null from an older backend. */
+    val matchEmoji: String? = null,
+    val matchName: String? = null,
 ) : StartResult {
     // The device code is what the TV polls with, so it is never written to a log.
     override fun toString() = "Started(userCode=$userCode, expiresAtMs=$expiresAtMs, intervalMs=$intervalMs)"
@@ -55,6 +58,9 @@ sealed interface TokenResult {
 
     /** A parent said "This isn't my TV". */
     data object Denied : TokenResult
+
+    /** Someone tapped the wrong picture on the phone, so TubeGuard stopped this code. The TV gets a new one. */
+    data object NoMatch : TokenResult
 
     /** A parent approved. The backend answers as /api/pair does, so the TV connects the same way older builds did. */
     data class Paired(val paired: PairResult.Paired) : TokenResult

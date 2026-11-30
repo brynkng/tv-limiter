@@ -197,6 +197,19 @@ class TubeGuardActivity : GuardedActivity() {
         body.addView(steps)
         content.addView(body.margins(this, top = 24))
 
+        // The picture the parent taps on their phone, so they can only connect a TV they can see.
+        // Local copies: core's properties can't be smart cast from this module.
+        val matchEmoji = status.matchEmoji
+        val matchName = status.matchName
+        if (matchEmoji != null && matchName != null) {
+            val match = row().apply { gravity = Gravity.CENTER_VERTICAL }
+            match.addView(label(matchEmoji, sizeSp = 56f))
+            match.addView(
+                label("On your phone, tap the ${matchName.lowercase()}.", sizeSp = 22f, weight = Weight.MEDIUM).apply { setPadding(dp(20), 0, 0, 0) },
+            )
+            content.addView(match.margins(this, top = 20))
+        }
+
         val waiting = status.notice ?: "Waiting for you to finish on your phone."
         content.addView(
             label(waiting, sizeSp = 16f, colorId = if (status.notice != null) R.color.warn else R.color.muted).apply { gravity = Gravity.CENTER }

@@ -24,8 +24,19 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
         /** Asking TubeGuard for a code. */
         data object Starting : Status
 
-        /** Showing [code] (as "BCDF-GHJK") and waiting for a parent. [notice] says when TubeGuard can't be reached. */
-        data class ShowingCode(val code: String, val uri: String, val uriComplete: String, val notice: String? = null) : Status
+        /**
+         * Showing [code] (as "BCDF-GHJK") and waiting for a parent. [notice] says when TubeGuard can't be reached, or
+         * that the last picture didn't match. [matchEmoji] and [matchName] are the picture the parent taps on their
+         * phone, null from an older backend.
+         */
+        data class ShowingCode(
+            val code: String,
+            val uri: String,
+            val uriComplete: String,
+            val notice: String? = null,
+            val matchEmoji: String? = null,
+            val matchName: String? = null,
+        ) : Status
 
         /** A parent approved. The screen saves [paired] with TubeGuard.connected and goes on to notification access. */
         data class Connected(val paired: PairResult.Paired) : Status {
@@ -68,6 +79,8 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
     private var startRunning = false
     private var pollRunning = false
     private var automaticCodes = 0
+    /** Shown with the next code, for example after a picture didn't match. */
+    private var nextNotice: String? = null
 
     fun tick(nowMs: Long): Step {
         when (status) {
@@ -100,7 +113,15 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
                 intervalMs = result.intervalMs
                 // RFC 8628: wait one interval before the first poll.
                 nextPollAtMs = nowMs + intervalMs
-                status = Status.ShowingCode(DeviceSignIn.formatCode(result.userCode), result.uri, result.uriComplete)
+                status = Status.ShowingCode(
+                    DeviceSignIn.formatCode(result.userCode),
+                    result.uri,
+                    result.uriComplete,
+                    notice = nextNotice,
+                    matchEmoji = result.matchEmoji,
+                    matchName = result.matchName,
+                )
+                nextNotice = null
             }
             StartResult.RateLimited -> stop(Status.Problem(RATE_LIMITED))
             StartResult.Unreachable -> stop(Status.Problem(UNREACHABLE))
@@ -113,7 +134,8 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
         if (request?.deviceCode != deviceCode || !pollRunning) return
         pollRunning = false
         when (result) {
-            TokenResult.Pending -> waitAgain(nowMs, showing.copy(notice = null))
+            // Keeps a "didn't match" notice up while the parent tries the new code.
+            TokenResult.Pending -> waitAgain(nowMs, showing.copy(notice = showing.notice?.takeIf { it == NO_MATCH }))
             TokenResult.SlowDown -> {
                 intervalMs += DeviceSignIn.SLOW_DOWN_STEP_MS
                 waitAgain(nowMs, showing)
@@ -122,6 +144,11 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
             TokenResult.Unreachable -> waitAgain(nowMs, showing.copy(notice = UNREACHABLE))
             TokenResult.Expired -> codeRanOut()
             TokenResult.Denied -> stop(Status.Denied)
+            // Same as a code running out, so a page tapping wrong pictures can't make the TV ask for codes forever.
+            TokenResult.NoMatch -> {
+                nextNotice = NO_MATCH
+                codeRanOut()
+            }
             TokenResult.RateLimited -> stop(Status.Problem(RATE_LIMITED))
             is TokenResult.Paired -> stop(Status.Connected(result.paired))
         }
@@ -138,6 +165,7 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
         if (status == Status.NeedsConsent) return
         if (status == Status.Starting || status is Status.ShowingCode || status is Status.Connected) return
         automaticCodes = 0
+        nextNotice = null
         status = Status.Starting
     }
 
@@ -170,6 +198,7 @@ class SignInViewModel(consentNeeded: Boolean, private val maxAutomaticCodes: Int
         const val MAX_AUTOMATIC_CODES = 3
 
         const val UNREACHABLE = "Can't reach TubeGuard. Check the TV's internet connection."
+        const val NO_MATCH = "The picture tapped on the phone didn't match this TV. Here is a new code to try again."
         const val RATE_LIMITED = "Too many tries from this TV's network. Wait 15 minutes, then try again."
 
         /** "Ana", "Ana and Ben", "Ana, Ben and Cy". */
