@@ -15,7 +15,7 @@ grep -q "versionName = \"$version\"" app/build.gradle.kts || { echo "versionName
 git rev-parse -q --verify "refs/tags/v$version" >/dev/null && { echo "Tag v$version already exists." >&2; exit 1; }
 [[ -f keystore.properties ]] || { echo "keystore.properties is missing, so release builds would be unsigned." >&2; exit 1; }
 
-./gradlew -q testGithubDebugUnitTest testPlayDebugUnitTest lintGithubDebug lintPlayDebug assembleGithubRelease bundlePlayRelease
+./gradlew -q :core:testDebugUnitTest testGithubDebugUnitTest testPlayDebugUnitTest :core:lintDebug lintGithubDebug lintPlayDebug assembleGithubRelease bundlePlayRelease
 
 apk=app/build/outputs/apk/github/release/app-github-release.apk
 aab=app/build/outputs/bundle/playRelease/app-play-release.aab

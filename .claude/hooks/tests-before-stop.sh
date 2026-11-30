@@ -14,7 +14,7 @@ fingerprint=$( { git diff HEAD; for f in ${(f)changed}; do [[ -f $f ]] && cat $f
 [[ -f $stamp && $(<$stamp) == $fingerprint ]] && exit 0
 
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-if out=$(./gradlew -q testGithubDebugUnitTest testPlayDebugUnitTest 2>&1); then
+if out=$(./gradlew -q :core:testDebugUnitTest testGithubDebugUnitTest testPlayDebugUnitTest 2>&1); then
   mkdir -p local && print -r -- $fingerprint > $stamp
   exit 0
 fi
