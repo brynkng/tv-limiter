@@ -36,6 +36,7 @@ object BlockWords {
     fun reason(kind: OverKind?, value: String?, level: String?, ageBand: String? = null): String = when (kind) {
         OverKind.AGE -> ageBand?.takeIf { it != "all" }?.let { "This video is for older kids ($it)." } ?: "This video is for older kids."
         OverKind.SHORTS_BLOCKED -> "Shorts are turned off."
+        OverKind.NOT_ALLOWED -> "Your parent picks which channels you can watch."
         OverKind.VALUE -> categories[value]?.let { "This video has ${amount(level)}$it." } ?: FALLBACK
         OverKind.WORLDVIEW -> topics[value]?.let { "This video is about $it, which is turned off." } ?: FALLBACK
         OverKind.VIDEO_BAN -> "This video is blocked."

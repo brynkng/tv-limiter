@@ -26,6 +26,9 @@ enum class OverKind {
 
     /** A Short while Shorts are turned off. */
     SHORTS_BLOCKED,
+
+    /** A channel the parent didn't pick, while the child's allowlist mode is on. */
+    NOT_ALLOWED,
     OTHER,
 }
 
@@ -95,6 +98,7 @@ object OutcomeWire {
                 "age_restricted" -> OverKind.AGE_RESTRICTED
                 "age" -> OverKind.AGE
                 "shorts_blocked" -> OverKind.SHORTS_BLOCKED
+                "not_allowed" -> OverKind.NOT_ALLOWED
                 else -> OverKind.OTHER
             },
             value = text("value"),
