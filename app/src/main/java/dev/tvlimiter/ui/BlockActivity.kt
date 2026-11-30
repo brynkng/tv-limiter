@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -15,14 +18,21 @@ import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.UsageRepository
+import dev.tvlimiter.domain.FinishShowAsk
+import dev.tvlimiter.domain.FinishShowOffer
 import dev.tvlimiter.domain.GrantChoice
 import dev.tvlimiter.domain.ParentMode
 import dev.tvlimiter.domain.PinCheck
 import dev.tvlimiter.domain.Profiles
+import dev.tvlimiter.domain.ShowEnding
+import dev.tvlimiter.domain.TimeUp
+import dev.tvlimiter.service.TubeGuard
 
 /**
  * Covers an app whose time ran out, or any app at bedtime. The viewer can only go home or hand the remote to the
- * parent for the passkey. Leaving this screen never resumes the blocked app.
+ * parent for the passkey. When the time cap cut off a show with time left, and the TV is signed in to TubeGuard, they
+ * can also ask a parent to let it finish. Leaving this screen never resumes the blocked app, except when a parent
+ * says yes to that ask.
  */
 class BlockActivity : Activity() {
     private lateinit var model: BlockViewModel
@@ -36,6 +46,29 @@ class BlockActivity : Activity() {
     private lateinit var grantTitle: TextView
     private lateinit var grantChoices: LinearLayout
     private lateinit var homeButton: View
+    private lateinit var finishButton: View
+    private lateinit var askStatus: TextView
+    private val main = Handler(Looper.getMainLooper())
+    private var gone = false
+
+    /** Asks TubeGuard for a parent's answer every few seconds while the ask to finish the show is waiting. */
+    private val poll = object : Runnable {
+        override fun run() {
+            if (gone) return
+            val id = if (::model.isInitialized) model.pollingRequestId else null
+            if (id != null) {
+                TubeGuard.screenWorker.execute {
+                    val fetched = TubeGuard.finishShowStatus(applicationContext, id)
+                    main.post {
+                        if (gone) return@post
+                        model.pollResult(id, fetched)
+                        render()
+                    }
+                }
+            }
+            main.postDelayed(this, POLL_EVERY_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +86,12 @@ class BlockActivity : Activity() {
     override fun onStart() {
         super.onStart()
         visible = true
+    }
+
+    override fun onDestroy() {
+        gone = true
+        main.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -91,7 +130,21 @@ class BlockActivity : Activity() {
             startParentMode = ParentMode.shared::start,
             bedtime = bedtime::locking,
             stayOn = bedtime::stayOn,
+            finishShowOffer = { limit, night ->
+                // The same run key the tracking service used when the cap cut the show off.
+                val key = TimeUp.runKey(profileId, night, bedtime.staysOnUntil(), limit, usage.today())
+                key?.let { ShowEnding.shared.unfinished(it) }?.takeIf { it.packageName == blockedPackage }?.let {
+                    FinishShowOffer(it.key, it.packageName, it.title, it.askMinutes)
+                }
+            },
+            connected = { TubeGuard.isConnected(applicationContext) },
+            extend = { offer, minutes ->
+                ShowEnding.shared.extend(offer.runKey, offer.packageName, offer.title, minutes, SystemClock.elapsedRealtime())
+            },
+            ask = FinishShowAsk.shared,
         )
+        main.removeCallbacks(poll)
+        main.postDelayed(poll, FIRST_POLL_MS)
         render()
     }
 
@@ -101,6 +154,11 @@ class BlockActivity : Activity() {
         choosePanel.visibility = if (model.step == BlockStep.CHOOSE) View.VISIBLE else View.GONE
         pad.visibility = if (model.step == BlockStep.PIN) View.VISIBLE else View.GONE
         grantPanel.visibility = if (model.step == BlockStep.GRANT) View.VISIBLE else View.GONE
+        finishButton.visibility = if (model.canAskToFinish) View.VISIBLE else View.GONE
+        (finishButton as? TextView)?.text = model.askToFinishLabel
+        val status = if (model.step == BlockStep.CHOOSE) model.notice ?: model.askStatus else null
+        askStatus.text = status.orEmpty()
+        askStatus.visibility = if (status == null) View.GONE else View.VISIBLE
         when (model.step) {
             BlockStep.CHOOSE -> {
                 subline.text = model.bedtimeEnds?.let { "$it If you need more time, ask a parent." }
@@ -136,6 +194,9 @@ class BlockActivity : Activity() {
                 pad.open()
             },
         )
+
+        finishButton = tvButton("") { askToFinish() }
+        askStatus = label("", sizeSp = 20f, colorId = R.color.muted).apply { gravity = Gravity.CENTER }
 
         pad = PinPadView(this)
         pad.bind(lockoutSeconds = { PinRepository.guard(this).lockoutSecondsLeft() }) { pin ->
@@ -180,6 +241,8 @@ class BlockActivity : Activity() {
             addView(spent, LinearLayout.LayoutParams(dp(420), dp(12)).apply { topMargin = dp(28) })
             addView(subline, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(28) })
             addView(choosePanel.also { it.margins(this@BlockActivity, top = 44) })
+            addView(finishButton.also { it.margins(this@BlockActivity, top = 16) })
+            addView(askStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
             addView(pad.also { it.margins(this@BlockActivity, top = 44) })
             addView(grantPanel.also { it.margins(this@BlockActivity, top = 44) })
             addMonitoredBanner(this, topDp = 36)
@@ -197,6 +260,20 @@ class BlockActivity : Activity() {
     private fun grantLabel(choice: GrantChoice, bedtime: Boolean): String =
         if (bedtime && choice == GrantChoice.REST_OF_DAY) "Rest of tonight" else choice.label
 
+    /** Sends the ask to finish the show off the main thread, then shows how it went. */
+    private fun askToFinish() {
+        val offer = model.askToFinish() ?: return render()
+        render()
+        TubeGuard.screenWorker.execute {
+            val result = TubeGuard.askFinishShow(applicationContext, profileId, offer.minutes, offer.title.orEmpty(), InstalledApps.label(packageManager, blockedPackage))
+            main.post {
+                if (gone) return@post
+                model.askResult(result)
+                render()
+            }
+        }
+    }
+
     private fun relaunch() {
         val launch = packageManager.getLeanbackLaunchIntentForPackage(blockedPackage)
             ?: packageManager.getLaunchIntentForPackage(blockedPackage)
@@ -212,6 +289,8 @@ class BlockActivity : Activity() {
     companion object {
         private const val EXTRA_PACKAGE = "package"
         private const val EXTRA_PROFILE = "profile"
+        private const val FIRST_POLL_MS = 1_500L
+        private const val POLL_EVERY_MS = 5_000L
 
         /** Whether the block screen is on screen now; read by the tracking service thread. */
         @Volatile var visible = false

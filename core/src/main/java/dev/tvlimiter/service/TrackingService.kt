@@ -55,7 +55,7 @@ class TrackingService : Service() {
     private lateinit var handler: Handler
     private val accountant = TickAccountant(INTERVAL_MILLIS)
     private val warnings = Warnings()
-    private val showEnding = ShowEnding()
+    private val showEnding = ShowEnding.shared
     private var foreground: String? = null
     private var lastQueryEnd = 0L
     private val settingsPackages by lazy {
@@ -177,11 +177,7 @@ class TrackingService : Service() {
         val options = OptionsRepository.get(this)
         val night = bedtime.locking()
         val limit = evaluation.blocking?.limit
-        val runOut = when {
-            night != null -> "$profileId:${TimeUp.bedtimeKey(night.start, bedtime.staysOnUntil())}"
-            limit != null -> "$profileId:${TimeUp.limitKey(limit, today)}"
-            else -> null
-        }
+        val runOut = TimeUp.runKey(profileId, night, bedtime.staysOnUntil(), limit, today)
         if (runOut != null) return blockOrFinishShow(runOut, pkg, profileId, options.finishShowMinutes(), isBedtime = night != null)
         if (!options.warnings()) return
         val upcoming = TimeUp.next(evaluation, today, bedtime.bedtime(), bedtime.staysOnUntil(), bedtime.now()) ?: return
