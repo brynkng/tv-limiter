@@ -25,4 +25,11 @@ class PasskeyStateTest {
         repeat(5) { state.press(Arrow.DOWN) }
         assertEquals("DDDDDD", state.press(Arrow.DOWN))
     }
+
+    @Test
+    fun `a recovery code is submitted only after all twelve presses`() {
+        val state = PasskeyState(RecoveryGuard.LENGTH)
+        repeat(11) { assertNull(state.press(Arrow.RIGHT)) }
+        assertEquals("R".repeat(12), state.press(Arrow.RIGHT))
+    }
 }
