@@ -113,7 +113,6 @@ class SettingsActivity : GuardedActivity() {
         tubeGuardSection()
         permissions(several)
         notificationAccess()
-        Donate.addTo(this, content)
         (focusTag?.let { content.findViewWithTag<View>(it) } ?: first)?.requestFocus()
     }
 

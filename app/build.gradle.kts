@@ -29,17 +29,14 @@ android {
         buildConfig = true
     }
 
-    // The Play Store copy leaves out the donation QR code, since Play does not allow
-    // payments to the developer outside Google Play billing.
+    // Separate GitHub and Play builds, so each store gets its own release file.
     flavorDimensions += "store"
     productFlavors {
         create("github") {
             dimension = "store"
-            buildConfigField("String", "DONATE_URL", "\"https://venmo.com/u/bk.ceramics\"")
         }
         create("play") {
             dimension = "store"
-            buildConfigField("String", "DONATE_URL", "\"\"")
         }
     }
 
