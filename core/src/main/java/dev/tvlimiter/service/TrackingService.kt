@@ -21,6 +21,7 @@ import android.os.SystemClock
 import android.util.Log
 import dev.tvlimiter.core.R
 import dev.tvlimiter.data.LimitsRepository
+import dev.tvlimiter.data.OptionsRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.UsageRepository
@@ -29,6 +30,7 @@ import dev.tvlimiter.domain.LimitEvaluator
 import dev.tvlimiter.domain.MonitoredNotice
 import dev.tvlimiter.domain.Allowances
 import dev.tvlimiter.domain.ParentMode
+import dev.tvlimiter.domain.TvSettingsLock
 import dev.tvlimiter.domain.Viewer
 import dev.tvlimiter.domain.ViewerGate
 
@@ -36,7 +38,8 @@ import dev.tvlimiter.domain.ViewerGate
  * Polls usage events, charges foreground time, and covers an app with the block screen when it
  * runs out. The time goes to whoever picked on the "Who's watching" screen, and an app opened
  * before anyone picked is covered by that screen. A TV with one profile and no passkey on it
- * never shows that screen.
+ * never shows that screen. The TV's own Settings app is covered by the parent passkey screen unless the parent
+ * turned that off.
  */
 class TrackingService : Service() {
     private lateinit var thread: HandlerThread
@@ -44,6 +47,10 @@ class TrackingService : Service() {
     private val accountant = TickAccountant(INTERVAL_MILLIS)
     private var foreground: String? = null
     private var lastQueryEnd = 0L
+    private val settingsPackages by lazy {
+        val resolved = packageManager.resolveActivity(Intent(android.provider.Settings.ACTION_SETTINGS), PackageManager.MATCH_DEFAULT_ONLY)
+        TvSettingsLock.settingsPackages(resolved?.activityInfo?.packageName)
+    }
 
     private val screenChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -52,6 +59,7 @@ class TrackingService : Service() {
                     ParentMode.shared.end()
                     Viewer.shared.end()
                     Allowances.shared.clear()
+                    TvSettingsLock.shared.lock()
                 }
                 // Waking up, or the screensaver ending, asks who is watching.
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_DREAMING_STOPPED -> {
@@ -111,7 +119,8 @@ class TrackingService : Service() {
         val now = System.currentTimeMillis()
         // The first query looks back further so an app already open when the service starts is found.
         val begin = if (lastQueryEnd == 0L) now - FIRST_LOOKBACK_MILLIS else lastQueryEnd - OVERLAP_MILLIS
-        foreground = ForegroundResolver.resolve(foreground, queryEvents(begin, now))
+        val events = queryEvents(begin, now)
+        foreground = ForegroundResolver.resolve(foreground, events)
         lastQueryEnd = now
 
         val pkg = foreground
@@ -122,12 +131,23 @@ class TrackingService : Service() {
             ParentMode.shared.end()
             Viewer.shared.end()
             Allowances.shared.clear()
+            TvSettingsLock.shared.lock()
         } else {
             // Every 2 minutes while the screen is on. It only queues the sync on TubeGuard's own thread.
             TubeGuard.syncSettingsIfDue(this, SystemClock.elapsedRealtime())
         }
+        val isSettings = pkg != null && pkg in settingsPackages
+        val lock = TvSettingsLock.shared
+        events.filter { it.type == AppEvent.Type.RESUMED }.forEach {
+            lock.onAppResumed(it.packageName in settingsPackages, it.packageName == packageName, it.timeMillis)
+        }
+        if (lock.covers(isSettings, OptionsRepository.get(this).lockTvSettings(), PinRepository.guard(this).hasPin(), ParentMode.shared.active)) {
+            accountant.secondsToCharge(SystemClock.elapsedRealtime(), false)
+            return showTvSettingsLock()
+        }
         val gate = gate()
-        val counted = pkg != null && !exempt.isExempt(pkg)
+        // Settings a parent unlocked is the parent's time, so it neither counts nor blocks.
+        val counted = pkg != null && !exempt.isExempt(pkg) && !(isSettings && lock.unlocked)
         // In parent mode the parent's viewing neither counts nor blocks, and nothing counts
         // before someone picks who is watching.
         val profileId = (gate as? Gate.CountFor)?.profileId
@@ -152,6 +172,11 @@ class TrackingService : Service() {
         // the next tick. A launch that lands while it is already up is ignored by BlockActivity.
         if (HostApp.current.blockShowing) return
         startActivity(HostApp.current.blockScreen(this, pkg, profileId))
+    }
+
+    private fun showTvSettingsLock() {
+        if (HostApp.current.tvSettingsLockShowing) return
+        startActivity(HostApp.current.tvSettingsLockScreen(this))
     }
 
     /** Covers [pkg] (or the home screen, when null) with the picker unless it is already up. */

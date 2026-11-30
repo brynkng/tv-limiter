@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import dev.tvlimiter.service.HostApp
 import dev.tvlimiter.ui.BlockActivity
+import dev.tvlimiter.ui.TvSettingsLockActivity
 import dev.tvlimiter.ui.VideoBlockActivity
 import dev.tvlimiter.ui.WhoActivity
 
@@ -21,6 +22,7 @@ class TvLimiterApp : Application(), HostApp {
     override val blockShowing: Boolean get() = BlockActivity.visible
     override val whoShowing: Boolean get() = WhoActivity.visible
     override val videoBlockShowing: Boolean get() = VideoBlockActivity.visible
+    override val tvSettingsLockShowing: Boolean get() = TvSettingsLockActivity.visible
 
     override fun blockScreen(context: Context, packageName: String, profileId: String): Intent =
         BlockActivity.intent(context, packageName, profileId)
@@ -28,4 +30,6 @@ class TvLimiterApp : Application(), HostApp {
     override fun whoScreen(context: Context, coveredPackage: String?): Intent = WhoActivity.intent(context, coveredPackage)
 
     override fun videoBlockScreen(context: Context): Intent = VideoBlockActivity.intent(context)
+
+    override fun tvSettingsLockScreen(context: Context): Intent = TvSettingsLockActivity.intent(context)
 }

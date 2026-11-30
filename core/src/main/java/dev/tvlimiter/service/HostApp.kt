@@ -17,6 +17,7 @@ interface HostApp {
     val blockShowing: Boolean
     val whoShowing: Boolean
     val videoBlockShowing: Boolean
+    val tvSettingsLockShowing: Boolean
 
     /** The screen that covers [packageName] when one of [profileId]'s limits runs out. */
     fun blockScreen(context: Context, packageName: String, profileId: String): Intent
@@ -26,6 +27,9 @@ interface HostApp {
 
     /** The screen that covers YouTube when a video is over the child's limits. */
     fun videoBlockScreen(context: Context): Intent
+
+    /** The parent passkey screen that covers the TV's own Settings app. */
+    fun tvSettingsLockScreen(context: Context): Intent
 
     companion object {
         lateinit var current: HostApp

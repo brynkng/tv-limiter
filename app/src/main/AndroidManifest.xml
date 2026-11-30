@@ -84,6 +84,13 @@
             android:launchMode="singleInstance"
             android:taskAffinity="dev.tvlimiter.who" />
 
+        <activity
+            android:name=".ui.TvSettingsLockActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="dev.tvlimiter.tvsettings" />
+
         <service
             android:name=".service.TrackingService"
             android:exported="false"

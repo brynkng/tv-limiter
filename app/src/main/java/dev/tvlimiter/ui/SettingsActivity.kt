@@ -12,6 +12,7 @@ import dev.tvlimiter.R
 import dev.tvlimiter.domain.ParentMode
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.OnboardingRepository
+import dev.tvlimiter.data.OptionsRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.RecoveryRepository
@@ -25,6 +26,7 @@ import dev.tvlimiter.domain.LinkStatus
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.Profiles
 import dev.tvlimiter.domain.NotificationAccessGuide
+import dev.tvlimiter.domain.TvSettingsLock
 import dev.tvlimiter.service.TrackingService
 import dev.tvlimiter.service.TubeGuard
 import java.time.LocalDate
@@ -32,11 +34,15 @@ import java.time.format.DateTimeFormatter
 
 /**
  * The owner's home screen: every limit with today's time left, a way to add app limits, the
- * profiles, and permission status. In profiles mode it shows one child's limits at a time.
+ * profiles, and anything that needs fixing. In profiles mode it shows one child's limits at a time.
+ * Settings a parent rarely changes sit in an Advanced group, closed until the parent opens it.
  */
 class SettingsActivity : GuardedActivity() {
     private lateinit var content: LinearLayout
     private var confirmSignOut = false
+
+    /** Whether the Advanced group is open. It starts closed each time this screen opens. */
+    private var advancedOpen = false
 
     /** When a new parent passkey came from the TubeGuard app. Shown on this visit only, after the parent unlocked. */
     private var passkeyNoticeAtMs: Long? = null
@@ -110,12 +116,13 @@ class SettingsActivity : GuardedActivity() {
         content.addView(buttons.margins(this, top = 24))
         parentModeRow()
         profilesSection(profiles.profiles)
-        passkeyRow()
-        recoveryCodesRow()
         tubeGuardSection()
-        permissions(several)
+        permissions()
         notificationAccess()
-        (focusTag?.let { content.findViewWithTag<View>(it) } ?: first)?.requestFocus()
+        advancedSection(several)
+        // After layout, so the scroll view can bring a view far down the screen into sight instead of jumping to the top.
+        val target = focusTag?.let { content.findViewWithTag<View>(it) } ?: first
+        content.post { target?.requestFocus() }
     }
 
     /** One button per child; the limits below are for the one with the check mark. */
@@ -215,7 +222,7 @@ class SettingsActivity : GuardedActivity() {
                 startActivityForResult(PinSetupActivity.changeIntent(this), REQUEST_CHANGE_PASSKEY)
             },
         )
-        content.addView(row.fullWidth(this, top = 40))
+        content.addView(row.fullWidth(this, top = 24))
     }
 
     /** Codes for a forgotten parent passkey. Shown in the warning color until some exist. */
@@ -291,15 +298,69 @@ class SettingsActivity : GuardedActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    /** One quiet line when everything is granted; otherwise a card that says what to fix. */
-    private fun permissions(severalProfiles: Boolean) {
+    /** Rarer settings, behind one row so the main screen stays short. */
+    private fun advancedSection(severalProfiles: Boolean) {
+        val header = focusRow {
+            advancedOpen = !advancedOpen
+            render(focusTag = TAG_ADVANCED)
+        }.apply { tag = TAG_ADVANCED }
+        val text = column()
+        text.addView(label("Advanced", sizeSp = 20f, weight = Weight.MEDIUM))
+        text.addView(label("Parent passkey, recovery codes, locking the TV's settings, and tracking status.", sizeSp = 15f, colorId = R.color.muted))
+        header.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label(if (advancedOpen) "Hide" else "Show", sizeSp = 18f, colorId = R.color.muted))
+        content.addView(header.fullWidth(this, top = 40))
+        if (!advancedOpen) return
+        passkeyRow()
+        recoveryCodesRow()
+        tvSettingsLockRow()
+        statusLines(severalProfiles)
+    }
+
+    /** Whether the TV's own Settings app asks for the parent passkey. On unless the parent turns it off. */
+    private fun tvSettingsLockRow() {
+        val options = OptionsRepository.get(this)
+        val on = options.lockTvSettings()
+        val row = row()
+        val text = column()
+        text.addView(label(if (on) "Lock the TV's settings: on" else "Lock the TV's settings: off", sizeSp = 20f, weight = Weight.MEDIUM))
+        text.addView(
+            label(
+                if (on) {
+                    "The TV's own Settings app asks for the parent passkey, so a child can't clear TV Limiter's data or turn off what it needs."
+                } else {
+                    "Anyone can open the TV's own Settings app, where TV Limiter's data can be cleared and its permissions turned off."
+                },
+                sizeSp = 15f,
+                colorId = if (on) R.color.muted else R.color.warn,
+            ),
+        )
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        val button = tvButton(if (on) "Turn off" else "Turn on") {
+            options.setLockTvSettings(!on)
+            render(focusTag = TAG_TV_SETTINGS)
+        }.apply { tag = TAG_TV_SETTINGS }
+        row.addView(button)
+        content.addView(row.fullWidth(this, top = 24))
+    }
+
+    /** Quiet lines saying tracking and YouTube reporting work. Anything that needs fixing shows on the main screen instead. */
+    private fun statusLines(severalProfiles: Boolean) {
+        if (PermissionStatus.hasUsageAccess(this) && PermissionStatus.canDrawOverlays(this)) {
+            val whom = if (severalProfiles) "Each child's limits apply to them only." else "Limits apply to everyone using this TV."
+            content.addView(label("Tracking is on. $whom", sizeSp = 15f, colorId = R.color.muted).margins(this, top = 24))
+        }
+        if (notificationAccessShown() && PermissionStatus.hasNotificationAccess(this)) {
+            val line = if (TubeGuard.isConnected(this)) "YouTube videos are being reported to TubeGuard." else "YouTube video titles are being recorded."
+            content.addView(label(line, sizeSp = 15f, colorId = R.color.muted).margins(this, top = 12))
+        }
+    }
+
+    /** A card that says what to fix, when tracking is missing a permission. */
+    private fun permissions() {
         val usage = PermissionStatus.hasUsageAccess(this)
         val overlay = PermissionStatus.canDrawOverlays(this)
-        if (usage && overlay) {
-            val whom = if (severalProfiles) "Each child's limits apply to them only." else "Limits apply to everyone using this TV."
-            content.addView(label("Tracking is on. $whom", sizeSp = 15f, colorId = R.color.muted).margins(this, top = 32))
-            return
-        }
+        if (usage && overlay) return
         val card = column().apply {
             background = rounded(R.color.panel, radiusDp = 16, strokeColorId = R.color.warn)
             setPadding(dp(28), dp(20), dp(28), dp(24))
@@ -332,15 +393,7 @@ class SettingsActivity : GuardedActivity() {
      * show this. Limits work without it, so it is a separate card from the required ones.
      */
     private fun notificationAccess() {
-        if (!PermissionStatus.hasNotificationListener(this)) return
-        val paired = TubeGuard.isConnected(this)
-        // Release builds only need it once this TV is paired. Debug builds also use it for the detection recorder.
-        if (!paired && !BuildConfig.DEBUG) return
-        if (PermissionStatus.hasNotificationAccess(this)) {
-            val line = if (paired) "YouTube videos are being reported to TubeGuard." else "YouTube video titles are being recorded."
-            content.addView(label(line, sizeSp = 15f, colorId = R.color.muted).margins(this, top = 12))
-            return
-        }
+        if (!notificationAccessShown() || PermissionStatus.hasNotificationAccess(this)) return
         val card = column().apply {
             // An outline, so the panel colored button stands out inside it.
             background = rounded(R.color.bg, radiusDp = 16, strokeColorId = R.color.panel_raised)
@@ -365,6 +418,10 @@ class SettingsActivity : GuardedActivity() {
         content.addView(card.fullWidth(this, top = 24))
     }
 
+    /** Release builds only need notification access once this TV is paired. Debug builds also use it for the detection recorder. */
+    private fun notificationAccessShown(): Boolean =
+        PermissionStatus.hasNotificationListener(this) && (TubeGuard.isConnected(this) || BuildConfig.DEBUG)
+
     private fun permissionRow(card: LinearLayout, name: String, why: String, screen: Intent, adb: String) {
         val row = row()
         val text = column()
@@ -377,6 +434,8 @@ class SettingsActivity : GuardedActivity() {
     }
 
     private fun openSystemScreen(intent: Intent) {
+        // The parent is past the passkey here, so the TV's Settings screen this opens shouldn't ask for it again.
+        TvSettingsLock.shared.unlock(System.currentTimeMillis())
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
@@ -392,6 +451,8 @@ class SettingsActivity : GuardedActivity() {
         private const val REQUEST_CHANGE_PASSKEY = 42
         private const val TAG_PARENT_MODE = "parent_mode"
         private const val TAG_TUBEGUARD = "tubeguard"
+        private const val TAG_ADVANCED = "advanced"
+        private const val TAG_TV_SETTINGS = "tv_settings"
 
         /** The child whose limits the home screen last showed, kept while the app runs. */
         private var shownProfileId: String? = null
