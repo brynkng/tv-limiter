@@ -50,15 +50,17 @@ class PinSetupActivity : TrackedActivity() {
 
     private fun onEntered(entered: Step, pin: String, check: PinCheck?, saved: Boolean) {
         when (entered) {
-            Step.CURRENT -> if (check == PinCheck.Ok) goTo(Step.NEW) else check?.let { pad.showResult(it) }
+            Step.CURRENT -> if (check == PinCheck.Ok) pad.unlock { goTo(Step.NEW) } else check?.let { pad.showResult(it) }
             Step.NEW -> {
                 first = pin
                 goTo(Step.CONFIRM)
             }
             Step.CONFIRM -> if (saved) {
-                SettingsUnlock.shared.unlock()
-                setResult(RESULT_OK)
-                finishIntoSkeleton(Skeleton.LIST)
+                pad.unlock {
+                    SettingsUnlock.shared.unlock()
+                    setResult(RESULT_OK)
+                    finishIntoSkeleton(Skeleton.LIST)
+                }
             } else {
                 first = null
                 step = Step.NEW

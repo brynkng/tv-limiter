@@ -19,9 +19,11 @@ class PinGateActivity : TrackedActivity() {
             val check = guard.check(pin)
             val show = {
                 if (check == PinCheck.Ok) {
-                    SettingsUnlock.shared.unlock()
-                    setResult(RESULT_OK)
-                    finishIntoSkeleton(Skeleton.from(intent))
+                    pad.unlock {
+                        SettingsUnlock.shared.unlock()
+                        setResult(RESULT_OK)
+                        finishIntoSkeleton(Skeleton.from(intent))
+                    }
                 } else {
                     pad.showResult(check)
                 }

@@ -1,6 +1,8 @@
 package dev.tvlimiter.ui
 
 import android.animation.ObjectAnimator
+import android.animation.TimeAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -10,11 +12,11 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import dev.tvlimiter.R
 import dev.tvlimiter.domain.Arrow
-import dev.tvlimiter.domain.LaserShield
+import dev.tvlimiter.domain.PasskeyMotion
 import dev.tvlimiter.domain.PasskeyState
 import dev.tvlimiter.domain.PinCheck
 import java.util.concurrent.Executors
@@ -26,8 +28,8 @@ import java.util.concurrent.Executors
  * number keys and OK are swallowed.
  *
  * Checking a code hashes it, which is slow on a TV, so the check runs on a background thread.
- * Meanwhile all circles stay filled behind a shield with lasers bouncing off it, the hint says it
- * is checking, and keys are ignored.
+ * Meanwhile all circles stay filled and a wave runs along them, the hint says it is checking, and
+ * keys are ignored. A right passkey lifts the circles away before the screen moves on.
  */
 class PinPadView(context: Context) : LinearLayout(context) {
     private val state = PasskeyState()
@@ -43,12 +45,19 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     /** True while a wrong code shakes the circles, before they clear. */
     private var wrong = false
-    private val lasers = LaserShieldView(context)
-    private val startLasers = Runnable { lasers.start() }
+    private val wave = TimeAnimator().apply {
+        setTimeListener { _, totalMs, _ ->
+            for (i in 0 until circles.childCount) {
+                val scale = PasskeyMotion.waveScale(i, totalMs)
+                circles.getChildAt(i).apply { scaleX = scale; scaleY = scale }
+            }
+        }
+    }
+    private val startWave = Runnable { if (ValueAnimator.areAnimatorsEnabled()) wave.start() }
 
-    /** A finished check waiting for the lasers to have been on screen long enough. */
-    private var waiting: (() -> Unit)? = null
-    private val finishWaiting = Runnable { flush() }
+    /** What a right passkey does next, held while the circles lift away. */
+    private var afterUnlock: (() -> Unit)? = null
+    private val finishUnlock = Runnable { finishUnlock() }
 
     private val countdown = object : Runnable {
         override fun run() {
@@ -74,12 +83,10 @@ class PinPadView(context: Context) : LinearLayout(context) {
             val size = context.dp(CIRCLE_DP)
             circles.addView(View(context), LayoutParams(size, size).apply { if (it < PasskeyState.LENGTH - 1) marginEnd = context.dp(16) })
         }
-        // The lasers are taller than the circles and draw past this view, so the layout never moves.
+        // Swelling and lifting circles draw past their row, so the layout never moves.
         clipChildren = false
-        val stage = FrameLayout(context).apply { clipChildren = false }
-        stage.addView(lasers, FrameLayout.LayoutParams(context.dp(LaserShieldView.WIDTH_DP), context.dp(LaserShieldView.HEIGHT_DP), Gravity.CENTER))
-        stage.addView(circles, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        addView(stage, LayoutParams(-2, context.dp(CIRCLE_DP)))
+        circles.clipChildren = false
+        addView(circles, LayoutParams(-2, context.dp(CIRCLE_DP)))
         addView(hint.also { it.margins(context, top = 24) })
         addView(feedback.also { it.margins(context, top = 16) })
         render()
@@ -108,6 +115,7 @@ class PinPadView(context: Context) : LinearLayout(context) {
         }
         state.clear()
         holding = false
+        resetCircles()
         feedback.text = ""
         removeCallbacks(countdown)
         if (lockoutSeconds() > 0) post(countdown)
@@ -127,11 +135,68 @@ class PinPadView(context: Context) : LinearLayout(context) {
         shakeThenClear()
     }
 
+    /**
+     * Lifts the circles away one after another, then runs [then]. Screens call it when the
+     * passkey was right, just before moving on. Keys are ignored until [then] has run.
+     */
+    fun unlock(then: () -> Unit) {
+        finishUnlock()
+        afterUnlock = then
+        holding = true
+        render()
+        if (!ValueAnimator.areAnimatorsEnabled() || windowVisibility != VISIBLE) {
+            finishUnlock()
+            return
+        }
+        val lift = -context.dp(UNLOCK_LIFT_DP).toFloat()
+        for (i in 0 until circles.childCount) {
+            circles.getChildAt(i).animate()
+                .translationY(lift).alpha(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(PasskeyMotion.unlockDelayMs(i))
+                .setDuration(PasskeyMotion.UNLOCK_MS)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+        postDelayed(finishUnlock, PasskeyMotion.unlockMs(circles.childCount))
+    }
+
+    /** Runs what a right passkey does next, if it is still waiting. */
+    private fun finishUnlock() {
+        removeCallbacks(finishUnlock)
+        val then = afterUnlock ?: return
+        afterUnlock = null
+        then()
+    }
+
+    /** Puts the circles back in place after the wave or an unlock. */
+    private fun resetCircles() {
+        for (i in 0 until circles.childCount) {
+            circles.getChildAt(i).apply {
+                animate().cancel()
+                translationY = 0f
+                alpha = 1f
+                scaleX = 1f
+                scaleY = 1f
+            }
+        }
+    }
+
+    /** Ends the wave, letting each circle settle back to its normal size. */
+    private fun stopWave() {
+        removeCallbacks(startWave)
+        if (!wave.isStarted) return
+        wave.end()
+        for (i in 0 until circles.childCount) {
+            circles.getChildAt(i).animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(SETTLE_MILLIS).start()
+        }
+    }
+
     /** Turns the circles pink and shakes them side to side, then empties them for the next try. */
     private fun shakeThenClear() {
         wrong = true
         holding = false
         state.clear()
+        resetCircles()
         render()
         val d = context.dp(1).toFloat()
         ObjectAnimator.ofFloat(circles, TRANSLATION_X, 0f, -14 * d, 14 * d, -10 * d, 10 * d, -5 * d, 5 * d, 0f).apply {
@@ -149,7 +214,7 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     /** Back clears a partial entry first. Returns false when there was nothing to clear. */
     fun handleBack(): Boolean {
-        if (checking || wrong) return true
+        if (checking || wrong || afterUnlock != null) return true
         if (state.length == 0) return false
         state.clear()
         render()
@@ -167,7 +232,7 @@ class PinPadView(context: Context) : LinearLayout(context) {
             -> return true
             else -> return super.onKeyDown(keyCode, event)
         }
-        if (event.repeatCount > 0 || checking || wrong || lockoutSeconds() > 0) return true
+        if (event.repeatCount > 0 || checking || wrong || afterUnlock != null || lockoutSeconds() > 0) return true
         holding = false
         val code = state.press(arrow)
         if (code != null) submit(code) else render()
@@ -178,38 +243,27 @@ class PinPadView(context: Context) : LinearLayout(context) {
         checking = true
         feedback.text = ""
         render()
-        // A step with nothing to check finishes before the lasers would start, so nothing flickers.
-        postDelayed(startLasers, LASER_DELAY_MILLIS)
+        // A step with nothing to check finishes before the wave would start, so nothing flickers.
+        postDelayed(startWave, WAVE_DELAY_MILLIS)
         worker.execute {
             val started = SystemClock.elapsedRealtime()
             val show = onSubmit(code)
             Log.i(TAG, "Passkey check took ${SystemClock.elapsedRealtime() - started} ms")
             main.post {
-                removeCallbacks(startLasers)
-                waiting = show
-                val hold = if (lasers.running && windowVisibility == VISIBLE) LaserShield.holdMs(lasers.shownMs) else 0
-                if (hold > 0) postDelayed(finishWaiting, hold) else flush()
+                // Keep the circles full; the result decides what comes next (an unlock or a shake).
+                checking = false
+                holding = true
+                stopWave()
+                render()
+                show()
             }
         }
     }
 
-    /** Moves on with the finished check, if there is one. */
-    private fun flush() {
-        removeCallbacks(finishWaiting)
-        val show = waiting ?: return
-        waiting = null
-        // Keep the circles full; the result decides what comes next (a new screen or a shake).
-        checking = false
-        holding = true
-        lasers.stop()
-        render()
-        show()
-    }
-
-    /** Leaving the screen ends the wait. It is posted because moving on can replace the views being told about this. */
+    /** Leaving the screen skips the rest of an unlock. It is posted because moving on can replace the views being told about this. */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) main.post(finishWaiting)
+        if (visibility != VISIBLE) main.post(finishUnlock)
     }
 
     override fun onAttachedToWindow() {
@@ -219,9 +273,9 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(countdown)
-        removeCallbacks(startLasers)
-        main.post(finishWaiting)
-        lasers.stop()
+        removeCallbacks(startWave)
+        wave.end()
+        main.post(finishUnlock)
         super.onDetachedFromWindow()
     }
 
@@ -241,7 +295,9 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     private companion object {
         const val CIRCLE_DP = 28
-        const val LASER_DELAY_MILLIS = 60L
+        const val WAVE_DELAY_MILLIS = 60L
+        const val SETTLE_MILLIS = 120L
+        const val UNLOCK_LIFT_DP = 14
         const val SHAKE_MILLIS = 420L
         const val TAG = "PinPadView"
         val HINT = "Press ${PasskeyState.LENGTH} arrow buttons on the remote"
