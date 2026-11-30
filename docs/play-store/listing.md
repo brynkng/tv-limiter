@@ -1,6 +1,6 @@
 # Google Play listing
 
-Everything to paste into Play Console for TV Limiter, plus the steps in order. Upload the Play version (`./gradlew bundlePlayRelease`, file `app/build/outputs/bundle/playRelease/app-play-release.aab`), never the GitHub version, which has the donation button.
+Everything to paste into Play Console for TV Limiter, plus the steps in order. Upload the Play version (`./gradlew bundlePlayRelease`, file `app/build/outputs/bundle/playRelease/app-play-release.aab`).
 
 ## Steps
 

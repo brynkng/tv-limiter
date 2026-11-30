@@ -11,7 +11,7 @@ TV Limiter is free and open source under the GPL-3.0 license. The versions you c
 
 ## Support
 
-TV Limiter is free. If it helps your family, you can leave a tip on [Venmo (@bk.ceramics)](https://venmo.com/u/bk.ceramics). The GitHub version of the app also has a **Support TV Limiter** button with a QR code. The Google Play version leaves it out, because Play only allows payments through its own billing.
+TV Limiter is free. If it helps your family, you can leave a tip on [Venmo (@bk.ceramics)](https://venmo.com/u/bk.ceramics).
 
 ## What it does
 

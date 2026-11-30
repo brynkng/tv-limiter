@@ -13,7 +13,7 @@ Set `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` be
 | Debug build               | `./gradlew assembleGithubDebug`                           |
 | Signed APK / Play bundle  | `./gradlew assembleGithubRelease` / `bundlePlayRelease`   |
 
-There are two versions: `github` has the Venmo donate screen, `play` leaves it out because Play allows payments only through its own billing.
+There are two versions, `github` and `play`, built from the same code. Each store gets its own release file.
 
 ## Working here
 
