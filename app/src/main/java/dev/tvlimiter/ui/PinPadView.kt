@@ -31,14 +31,21 @@ import java.util.concurrent.Executors
  * Meanwhile all circles stay filled and a wave runs along them, the hint says it is checking, and
  * keys are ignored. A right passkey lifts the circles away before the screen moves on.
  */
-class PinPadView(context: Context) : LinearLayout(context) {
-    private val state = PasskeyState()
+class PinPadView(context: Context, size: Int = PasskeyState.LENGTH) : LinearLayout(context) {
+    private val state = PasskeyState(size)
+    private val hintText = "Press $size arrow buttons on the remote"
+
+    /** A long code gets smaller, closer circles so the row still fits the screen. */
+    private val circleDp = if (size > PasskeyState.LENGTH) SMALL_CIRCLE_DP else CIRCLE_DP
     private val circles = context.row()
-    private val hint = context.label(HINT, sizeSp = 16f, colorId = R.color.muted)
+    private val hint = context.label(hintText, sizeSp = 16f, colorId = R.color.muted)
     private val feedback = context.label("", sizeSp = 16f, colorId = R.color.warn)
     private var lockoutSeconds: () -> Int = { 0 }
     private var onSubmit: (String) -> (() -> Unit) = { {} }
     private var checking = false
+
+    /** What OK does on this pad, or null when OK does nothing. */
+    private var onConfirm: (() -> Unit)? = null
 
     /** After a check, the circles stay full until the screen moves on or shows a wrong code. */
     private var holding = false
@@ -79,14 +86,14 @@ class PinPadView(context: Context) : LinearLayout(context) {
         isFocusableInTouchMode = true
         // The pad takes keys without showing a focus box; the circles are its only feedback.
         defaultFocusHighlightEnabled = false
-        repeat(PasskeyState.LENGTH) {
-            val size = context.dp(CIRCLE_DP)
-            circles.addView(View(context), LayoutParams(size, size).apply { if (it < PasskeyState.LENGTH - 1) marginEnd = context.dp(16) })
+        repeat(size) {
+            val px = context.dp(circleDp)
+            circles.addView(View(context), LayoutParams(px, px).apply { if (it < size - 1) marginEnd = context.dp(circleDp / 2 + 2) })
         }
         // Swelling and lifting circles draw past their row, so the layout never moves.
         clipChildren = false
         circles.clipChildren = false
-        addView(circles, LayoutParams(-2, context.dp(CIRCLE_DP)))
+        addView(circles, LayoutParams(-2, context.dp(circleDp)))
         addView(hint.also { it.margins(context, top = 24) })
         addView(feedback.also { it.margins(context, top = 16) })
         render()
@@ -100,6 +107,11 @@ class PinPadView(context: Context) : LinearLayout(context) {
         this.lockoutSeconds = lockoutSeconds
         this.onSubmit = onSubmit
         open()
+    }
+
+    /** Makes OK run [action], even during a lockout. The passkey screen uses it to offer a recovery code. */
+    fun onConfirm(action: () -> Unit) {
+        onConfirm = action
     }
 
     /**
@@ -122,15 +134,18 @@ class PinPadView(context: Context) : LinearLayout(context) {
         render()
     }
 
-    /** Shows the outcome of a submitted code. On success the circles stay full while the screen moves on. */
-    fun showResult(check: PinCheck) {
+    /**
+     * Shows the outcome of a submitted code. On success the circles stay full while the screen moves on. [words] says
+     * a wrong or refused code in this screen's terms.
+     */
+    fun showResult(check: PinCheck, words: (PinCheck) -> String? = ::pinFeedback) {
         when (check) {
             PinCheck.Ok -> return
             is PinCheck.LockedOut -> {
                 removeCallbacks(countdown)
                 post(countdown)
             }
-            else -> feedback.text = pinFeedback(check)
+            else -> feedback.text = words(check)
         }
         shakeThenClear()
     }
@@ -227,9 +242,11 @@ class PinPadView(context: Context) : LinearLayout(context) {
             KeyEvent.KEYCODE_DPAD_DOWN -> Arrow.DOWN
             KeyEvent.KEYCODE_DPAD_LEFT -> Arrow.LEFT
             KeyEvent.KEYCODE_DPAD_RIGHT -> Arrow.RIGHT
-            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9,
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            -> return true
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (event.repeatCount == 0 && !checking && afterUnlock == null) onConfirm?.invoke()
+                return true
+            }
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> return true
             else -> return super.onKeyDown(keyCode, event)
         }
         if (event.repeatCount > 0 || checking || wrong || afterUnlock != null || lockoutSeconds() > 0) return true
@@ -281,13 +298,13 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     private fun render() {
         val locked = lockoutSeconds() > 0
-        hint.text = if (checking) "Checking…" else HINT
+        hint.text = if (checking) "Checking…" else hintText
         val full = checking || holding || wrong
         val color = if (wrong) R.color.warn else R.color.accent
-        for (i in 0 until PasskeyState.LENGTH) {
+        for (i in 0 until circles.childCount) {
             circles.getChildAt(i).background = context.rounded(
                 colorId = if (full || i < state.length) color else R.color.panel,
-                radiusDp = CIRCLE_DP / 2,
+                radiusDp = circleDp / 2,
                 strokeColorId = if (locked && !wrong) R.color.muted else color,
             )
         }
@@ -295,12 +312,12 @@ class PinPadView(context: Context) : LinearLayout(context) {
 
     private companion object {
         const val CIRCLE_DP = 28
+        const val SMALL_CIRCLE_DP = 20
         const val WAVE_DELAY_MILLIS = 60L
         const val SETTLE_MILLIS = 120L
         const val UNLOCK_LIFT_DP = 14
         const val SHAKE_MILLIS = 420L
         const val TAG = "PinPadView"
-        val HINT = "Press ${PasskeyState.LENGTH} arrow buttons on the remote"
         val main = Handler(Looper.getMainLooper())
 
         /** One thread for every pad, so two checks never race on the passkey file. */

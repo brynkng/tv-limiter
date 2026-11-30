@@ -7,9 +7,9 @@ enum class Arrow(val letter: Char) { UP('U'), DOWN('D'), LEFT('L'), RIGHT('R') }
  * A code made of arrow presses on the remote, like a game console passkey. Nothing about the
  * presses is kept for display: the screen only learns how many have been entered, so someone
  * watching the TV can't tell which arrows were pressed. The code is submitted as soon as the
- * last press is entered.
+ * last press is entered. A passkey is [LENGTH] presses; a recovery code is longer.
  */
-class PasskeyState {
+class PasskeyState(val size: Int = LENGTH) {
     private val entered = StringBuilder()
 
     val length: Int get() = entered.length
@@ -17,7 +17,7 @@ class PasskeyState {
     /** Adds one press. Returns the finished code when this press completes it. */
     fun press(arrow: Arrow): String? {
         entered.append(arrow.letter)
-        if (entered.length < LENGTH) return null
+        if (entered.length < size) return null
         val code = entered.toString()
         entered.clear()
         return code
