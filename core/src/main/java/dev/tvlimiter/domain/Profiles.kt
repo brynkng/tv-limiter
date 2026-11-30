@@ -18,7 +18,8 @@ enum class AgeBand(val label: String) {
 
 /**
  * A child's age range, the same ranges TubeGuard uses for a child's age (backend AGE_PRESETS), with the same names
- * on the wire. Optional: a parent can skip it.
+ * on the wire. A parent picks one for every new profile. Profiles saved before it existed, and the default profile
+ * a TV starts with, have none until a parent picks one.
  */
 @Serializable
 enum class AgeRange(val label: String, val band: AgeBand) {
@@ -37,7 +38,7 @@ data class Profile(
     val tubeGuardChildId: String? = null,
     /** True once a parent chose in the profile editor, so an automatic link never overrides "Not linked". */
     val linkChosen: Boolean = false,
-    /** The child's age range, or null when the parent skipped it. Profiles saved before it existed have none. */
+    /** The child's age range, or null until a parent picks one (profiles saved before it existed, the starting profile). */
     val ageRange: AgeRange? = null,
 ) {
     init {
@@ -50,10 +51,10 @@ data class Profile(
      */
     fun startsWithoutPasskey(hasPasskey: Boolean): Boolean = !hasPasskey
 
-    /** Sets or clears the age range. The band follows a picked range and stays as it was when cleared. */
+    /** Sets the age range, and the band that follows it. Null only comes from a sync (old data); the band then stays. */
     fun withAgeRange(range: AgeRange?): Profile = copy(ageRange = range, band = range?.band ?: band)
 
-    /** What a parent sees for the age: the range, or [none] when it was skipped. */
+    /** What a parent sees for the age: the range, or [none] when none is picked yet. */
     fun ageLabel(none: String = ""): String = ageRange?.label ?: none
 
     /** "Leo's", or "Kids'" for a name ending in s. */

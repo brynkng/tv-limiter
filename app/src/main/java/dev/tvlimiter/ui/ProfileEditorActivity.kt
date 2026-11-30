@@ -24,7 +24,7 @@ import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.Profiles
 
 /**
- * Adds or edits one child's profile: the name, the age range (optional), the passkey, the TubeGuard child it reports for, and deleting it.
+ * Adds or edits one child's profile: the name, the age range, the passkey, the TubeGuard child it reports for, and deleting it.
  * A new profile starts with a copy of the shared limits.
  */
 class ProfileEditorActivity : GuardedActivity() {
@@ -89,11 +89,10 @@ class ProfileEditorActivity : GuardedActivity() {
         content.addView(name, LinearLayout.LayoutParams(dp(480), -2).apply { topMargin = dp(10) })
 
         content.addView(label("Age range", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 32))
-        content.addView(label("Optional. Leave it on Not set to skip.", sizeSp = 15f, colorId = R.color.muted))
+        if (draftAge == null && profile != null) content.addView(label("Not set yet. Pick one.", sizeSp = 15f, colorId = R.color.muted))
         val ages = row().apply { clipChildren = false }
-        (AgeRange.entries + listOf(null)).forEach { range ->
-            val name = range?.label ?: "Not set"
-            val text = if (range == draftAge) "✓ $name" else name
+        AgeRange.entries.forEach { range ->
+            val text = if (range == draftAge) "✓ ${range.label}" else range.label
             val button = tvButton(text) { pickAge(range) }.apply { tag = ageTag(range) }
             ages.addView(button.margins(this, end = 12))
         }
@@ -111,7 +110,7 @@ class ProfileEditorActivity : GuardedActivity() {
         if (profile.id != Profiles.DEFAULT_ID) {
             content.addView(tvButton("Delete this profile") { askDelete() }.apply { tag = TAG_DELETE }.margins(this, top = 36))
         }
-        (focusTag?.let { content.findViewWithTag<View>(it) } ?: ages.findViewWithTag<View>(ageTag(draftAge))).requestFocus()
+        (focusTag?.let { content.findViewWithTag<View>(it) } ?: ages.findViewWithTag<View>(ageTag(draftAge)) ?: ages.getChildAt(0)).requestFocus()
     }
 
     private fun nameField() = EditText(this).apply {
@@ -145,7 +144,7 @@ class ProfileEditorActivity : GuardedActivity() {
         if (typed.isNotEmpty() && typed != profile.name) ProfilesRepository.get(this).upsert(profile.copy(name = typed))
     }
 
-    private fun pickAge(range: AgeRange?) {
+    private fun pickAge(range: AgeRange) {
         saveName()
         draftAge = range
         val profile = profile()
@@ -162,7 +161,13 @@ class ProfileEditorActivity : GuardedActivity() {
             nameField?.requestFocus()
             return
         }
-        val profile = ProfilesRepository.add(this, draftName, draftAge)
+        val age = draftAge
+        if (age == null) {
+            Toast.makeText(this, "Pick an age range first.", Toast.LENGTH_LONG).show()
+            content.findViewWithTag<View>(ageTag(AgeRange.entries.first()))?.requestFocus()
+            return
+        }
+        val profile = ProfilesRepository.add(this, draftName, age)
         profileId = profile.id
         intent.putExtra(EXTRA_PROFILE, profile.id)
         build()

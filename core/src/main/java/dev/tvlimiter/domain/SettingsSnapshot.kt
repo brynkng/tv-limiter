@@ -13,7 +13,7 @@ data class ProfileRecord(
     val band: AgeBand,
     val tubeGuardChildId: String? = null,
     val linkChosen: Boolean = false,
-    /** Always sent, null when skipped. A backend that never got one from an older build keeps its own. */
+    /** Always sent, null when none is picked yet. A backend that never got one from an older build keeps its own. */
     val ageRange: AgeRange? = null,
 ) {
     fun toProfile() = Profile(id, name, band, tubeGuardChildId, linkChosen, ageRange)
