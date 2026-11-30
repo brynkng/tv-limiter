@@ -5,6 +5,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -135,5 +136,23 @@ class ProfilesTest {
         file.writeText("""{"mode":"PROFILES","profiles":[{"id":"b2","name":"Ava","band":"TEEN"}]}""")
         val store = JsonFileStore(file, ProfilesFile.serializer()) { ProfilesFile() }
         assertEquals(listOf(Profiles.DEFAULT_ID, "b2"), store.read().withDefault().profiles.map { it.id })
+    }
+
+    @Test
+    fun `a new profile has the age range's band, and no link unless a child is given`() {
+        val plain = Profiles.newProfile(emptySet(), "Sam", AgeRange.UNDER_7)
+        assertEquals(AgeBand.YOUNG, plain.band)
+        assertEquals(AgeRange.UNDER_7, plain.ageRange)
+        assertNull(plain.tubeGuardChildId)
+        assertFalse(plain.linkChosen)
+    }
+
+    @Test
+    fun `a new profile linked to a child counts as a parent's choice and avoids taken ids`() {
+        val linked = Profiles.newProfile(setOf("a"), "Ana", AgeRange.AGE_13_PLUS, "c1")
+        assertEquals("c1", linked.tubeGuardChildId)
+        assertTrue(linked.linkChosen)
+        assertEquals(AgeBand.TEEN, linked.band)
+        assertTrue(linked.id != "a" && linked.id != Profiles.DEFAULT_ID)
     }
 }

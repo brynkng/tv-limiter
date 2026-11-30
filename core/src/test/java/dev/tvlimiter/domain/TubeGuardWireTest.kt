@@ -248,4 +248,91 @@ class TubeGuardWireTest {
         )
         assertEquals("/api/device/usage", TubeGuardWire.USAGE)
     }
+
+    // Linking a child to a new profile ------------------------------------------------------------------
+
+    @Test
+    fun `age ranges use the preset ids TubeGuard knows, both ways`() {
+        assertEquals(listOf("under7", "7to9", "10to12", "13plus"), AgeRange.entries.map { TubeGuardWire.presetId(it) })
+        assertEquals(AgeRange.AGE_7_TO_9, TubeGuardWire.ageRangeOf("7to9"))
+        assertEquals(null, TubeGuardWire.ageRangeOf("teen"))
+        assertEquals(null, TubeGuardWire.ageRangeOf(null))
+    }
+
+    @Test
+    fun `an attach body names only the child, and a create body the name, preset and time zone`() {
+        assertEquals("""{"childId":"c1"}""", TubeGuardWire.attachChildBody("c1"))
+        val body = obj(TubeGuardWire.createChildBody("  Mia  ", AgeRange.UNDER_7, "America/Denver"))
+        assertEquals(setOf("name", "preset", "timeZone"), body.keys)
+        assertEquals("Mia", body["name"]!!.jsonPrimitive.content)
+        assertEquals("under7", body["preset"]!!.jsonPrimitive.content)
+        assertEquals("America/Denver", body["timeZone"]!!.jsonPrimitive.content)
+        assertEquals(100, obj(TubeGuardWire.createChildBody("x".repeat(150), AgeRange.UNDER_7, "UTC"))["name"]!!.jsonPrimitive.content.length)
+    }
+
+    @Test
+    fun `the family's children list their preset and whether they are on this TV, and bad entries are skipped`() {
+        val reply = """{"children":[{"id":"c1","name":"Ana","preset":"7to9","onThisTv":true,"extra":1},{"id":"c2","name":"Ben","preset":"teen","onThisTv":false},{"name":"No id"},{"id":"","name":"Empty"},"junk",{"id":"c3"}]}"""
+        val children = TubeGuardWire.familyChildren(reply)!!
+        assertEquals(listOf("c1", "c2", "c3"), children.map { it.id })
+        assertEquals(FamilyChild("c1", "Ana", "7to9", true), children[0])
+        assertEquals(AgeRange.AGE_7_TO_9, children[0].ageRange)
+        assertEquals(null, children[1].ageRange)
+        assertEquals(FamilyChild("c3", "", null, false), children[2])
+    }
+
+    @Test
+    fun `a family children reply that isn't a list is rejected`() {
+        assertEquals(null, TubeGuardWire.familyChildren("not json"))
+        assertEquals(null, TubeGuardWire.familyChildren("""{"children":"x"}"""))
+        assertEquals(null, TubeGuardWire.familyChildren("""{"other":[]}"""))
+        assertEquals(null, TubeGuardWire.familyChildren("[]"))
+        assertEquals(FamilyChildrenResult.Failed, TubeGuardWire.familyChildrenResult(200, "nope"))
+        assertEquals(FamilyChildrenResult.Failed, TubeGuardWire.familyChildrenResult(500, "{}"))
+        assertEquals(FamilyChildrenResult.Failed, TubeGuardWire.familyChildrenResult(404, """{"error":"not_found"}"""))
+        assertEquals(FamilyChildrenResult.Disconnected, TubeGuardWire.familyChildrenResult(401, """{"error":"unauthorized"}"""))
+        assertEquals(FamilyChildrenResult.Listed(emptyList()), TubeGuardWire.familyChildrenResult(200, """{"children":[]}"""))
+    }
+
+    @Test
+    fun `a good add reply gives the child and the TV's children, and ignores unknown fields`() {
+        val reply = """{"child":{"id":"c9","name":"Mia","preset":"under7","x":1},"children":[{"id":"c1","name":"Ana","shorts":"block"},{"id":"c9","name":"Mia"}],"shorts":"allow"}"""
+        val result = TubeGuardWire.addChildResult(201, reply) as AddChildResult.Added
+        assertEquals(FamilyChild("c9", "Mia", "under7", true), result.child)
+        assertEquals(listOf(TubeGuardChild("c1", "Ana", true), TubeGuardChild("c9", "Mia")), result.children)
+        assertTrue(TubeGuardWire.addChildResult(200, reply) is AddChildResult.Added)
+    }
+
+    @Test
+    fun `an add reply missing its child or list is a failure, not a crash`() {
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(200, """{"children":[]}"""))
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(200, """{"child":{"id":"c9"}}"""))
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(200, """{"child":{"name":"Mia"},"children":[]}"""))
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(201, "garbage"))
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(200, ""))
+    }
+
+    @Test
+    fun `paid required carries the upgrade link, and only a web address counts`() {
+        assertEquals(
+            AddChildResult.PaidRequired("https://app.example/billing"),
+            TubeGuardWire.addChildResult(403, """{"error":"paid_required","upgradeUrl":"https://app.example/billing"}"""),
+        )
+        assertEquals(AddChildResult.PaidRequired(null), TubeGuardWire.addChildResult(403, """{"error":"paid_required"}"""))
+        assertEquals(AddChildResult.PaidRequired(null), TubeGuardWire.addChildResult(403, """{"error":"paid_required","upgradeUrl":"javascript:alert(1)"}"""))
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(403, """{"error":"other"}"""))
+        assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(403, "not json"))
+    }
+
+    @Test
+    fun `other add statuses fail, and a refused token is a disconnect`() {
+        for (status in listOf(400, 404, 409, 429, 500)) assertEquals(AddChildResult.Failed, TubeGuardWire.addChildResult(status, "{}"))
+        assertEquals(AddChildResult.Disconnected, TubeGuardWire.addChildResult(401, """{"error":"unauthorized"}"""))
+    }
+
+    @Test
+    fun `an add request builds its own body`() {
+        assertEquals("""{"childId":"c1"}""", AddChildRequest.Attach("c1").body())
+        assertEquals(TubeGuardWire.createChildBody("Mia", AgeRange.AGE_13_PLUS, "UTC"), AddChildRequest.Create("Mia", AgeRange.AGE_13_PLUS, "UTC").body())
+    }
 }
