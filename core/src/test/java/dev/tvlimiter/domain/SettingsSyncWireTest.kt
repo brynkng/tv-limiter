@@ -32,7 +32,9 @@ class SettingsSyncWireTest {
         val p = changes[0].jsonObject
         assertEquals("profile", p["kind"]!!.jsonPrimitive.content)
         assertEquals("leo1", p["id"]!!.jsonPrimitive.content)
-        assertEquals(setOf("id", "name", "band", "tubeGuardChildId", "linkChosen"), p["body"]!!.jsonObject.keys)
+        assertEquals(setOf("id", "name", "band", "tubeGuardChildId", "linkChosen", "ageRange"), p["body"]!!.jsonObject.keys)
+        // Sent as null when skipped, so the backend knows this build has the field and clears it.
+        assertEquals(JsonNull, p["body"]!!.jsonObject["ageRange"])
         assertEquals("OLDER", p["body"]!!.jsonObject["band"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, p["body"]!!.jsonObject["tubeGuardChildId"])
         val l = changes[1].jsonObject
@@ -76,6 +78,30 @@ class SettingsSyncWireTest {
         val reply = TubeGuardWire.syncReply("""{"rev":9,"changes":${sent["changes"]}}""")!!
         assertEquals(9L, reply.rev)
         assertEquals(changes, reply.changes)
+    }
+
+    @Test
+    fun `an age range goes out under the backend's names and comes back the same`() {
+        val withAge = profile.copy(band = AgeBand.TEEN, ageRange = AgeRange.AGE_13_PLUS)
+        val sent = obj(TubeGuardWire.syncBody(0, true, listOf(SettingsChange.ProfileSet(withAge))))
+        val body = (sent["changes"] as JsonArray)[0].jsonObject["body"]!!.jsonObject
+        assertEquals("13plus", body["ageRange"]!!.jsonPrimitive.content)
+        val names = AgeRange.entries.map { Json.encodeToString(AgeRange.serializer(), it) }
+        assertEquals(listOf("\"under7\"", "\"7to9\"", "\"10to12\"", "\"13plus\""), names)
+        assertEquals(listOf(SettingsChange.ProfileSet(withAge)), TubeGuardWire.syncReply("""{"rev":2,"changes":${sent["changes"]}}""")!!.changes)
+    }
+
+    @Test
+    fun `a profile from an older backend has no age range, and one the TV doesn't know is left out`() {
+        val reply = TubeGuardWire.syncReply(
+            """
+            {"rev":5,"changes":[
+              {"kind":"profile","id":"leo1","body":{"id":"leo1","name":"Leo","band":"OLDER","tubeGuardChildId":null,"linkChosen":true}},
+              {"kind":"profile","id":"ana2","body":{"id":"ana2","name":"Ana","band":"YOUNG","tubeGuardChildId":null,"linkChosen":false,"ageRange":"3to5"}}
+            ]}
+            """.trimIndent(),
+        )!!
+        assertEquals(listOf<SettingsChange>(SettingsChange.ProfileSet(profile)), reply.changes)
     }
 
     @Test

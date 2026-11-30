@@ -13,11 +13,13 @@ data class ProfileRecord(
     val band: AgeBand,
     val tubeGuardChildId: String? = null,
     val linkChosen: Boolean = false,
+    /** Always sent, null when skipped. A backend that never got one from an older build keeps its own. */
+    val ageRange: AgeRange? = null,
 ) {
-    fun toProfile() = Profile(id, name, band, tubeGuardChildId, linkChosen)
+    fun toProfile() = Profile(id, name, band, tubeGuardChildId, linkChosen, ageRange)
 
     companion object {
-        fun of(profile: Profile) = ProfileRecord(profile.id, profile.name, profile.band, profile.tubeGuardChildId, profile.linkChosen)
+        fun of(profile: Profile) = ProfileRecord(profile.id, profile.name, profile.band, profile.tubeGuardChildId, profile.linkChosen, profile.ageRange)
     }
 }
 

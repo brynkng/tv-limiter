@@ -1,6 +1,7 @@
 package dev.tvlimiter.data
 
 import dev.tvlimiter.domain.AgeBand
+import dev.tvlimiter.domain.AgeRange
 import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.Profiles
 import dev.tvlimiter.domain.Profile
@@ -43,6 +44,17 @@ class ProfilesRepositoryTest {
         val kids = ProfilesRepository(store()).find(Profiles.DEFAULT_ID)!!
         assertNull(kids.tubeGuardChildId)
         assertFalse(kids.linkChosen)
+    }
+
+    @Test
+    fun `profiles saved before age ranges existed read as not set, and a picked range is saved`() {
+        java.io.File(folder.root, "profiles.json").writeText("""{"profiles":[{"id":"shared","name":"Kids","band":"OLDER"}]}""")
+        val repo = ProfilesRepository(store())
+        val kids = repo.find(Profiles.DEFAULT_ID)!!
+        assertNull(kids.ageRange)
+        assertEquals(AgeBand.OLDER, kids.band)
+        repo.upsert(kids.withAgeRange(AgeRange.AGE_10_TO_12))
+        assertEquals(AgeRange.AGE_10_TO_12, ProfilesRepository(store()).find(Profiles.DEFAULT_ID)!!.ageRange)
     }
 
     @Test

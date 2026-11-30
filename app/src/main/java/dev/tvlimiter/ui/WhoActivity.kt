@@ -128,7 +128,7 @@ class WhoActivity : Activity() {
         tiles.removeAllViews()
         val byChoice = model.choices.associateWith { choice ->
             when (choice) {
-                is WhoChoice.Child -> tile(choice.profile.name, choice.profile.band.label) { pick(choice) }
+                is WhoChoice.Child -> tile(choice.profile.name, choice.profile.ageLabel()) { pick(choice) }
                 WhoChoice.Parent -> tile("Parent", "Turns off limits until the TV sleeps") { pick(choice) }
             }
         }

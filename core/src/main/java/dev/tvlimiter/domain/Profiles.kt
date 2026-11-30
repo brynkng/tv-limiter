@@ -2,14 +2,30 @@ package dev.tvlimiter.domain
 
 import java.io.File
 import java.util.UUID
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Rough age groups. A passkey is up to the parent at every age. */
+/**
+ * Rough age groups. Kept so older TubeGuard builds and the backend still get one for every profile;
+ * the parent now picks an [AgeRange] instead, and the band follows it. A passkey is up to the parent at every age.
+ */
 @Serializable
 enum class AgeBand(val label: String) {
     YOUNG("Young (about 6)"),
     OLDER("Older (about 10)"),
     TEEN("Teen (about 13)"),
+}
+
+/**
+ * A child's age range, the same ranges TubeGuard uses for a child's age (backend AGE_PRESETS), with the same names
+ * on the wire. Optional: a parent can skip it.
+ */
+@Serializable
+enum class AgeRange(val label: String, val band: AgeBand) {
+    @SerialName("under7") UNDER_7("Under 7", AgeBand.YOUNG),
+    @SerialName("7to9") AGE_7_TO_9("7 to 9", AgeBand.OLDER),
+    @SerialName("10to12") AGE_10_TO_12("10 to 12", AgeBand.OLDER),
+    @SerialName("13plus") AGE_13_PLUS("13 and up", AgeBand.TEEN),
 }
 
 @Serializable
@@ -21,6 +37,8 @@ data class Profile(
     val tubeGuardChildId: String? = null,
     /** True once a parent chose in the profile editor, so an automatic link never overrides "Not linked". */
     val linkChosen: Boolean = false,
+    /** The child's age range, or null when the parent skipped it. Profiles saved before it existed have none. */
+    val ageRange: AgeRange? = null,
 ) {
     init {
         require(Profiles.isValidId(id)) { "Bad profile id: $id" }
@@ -31,6 +49,12 @@ data class Profile(
      * one child picking another's limits sets a passkey on that profile.
      */
     fun startsWithoutPasskey(hasPasskey: Boolean): Boolean = !hasPasskey
+
+    /** Sets or clears the age range. The band follows a picked range and stays as it was when cleared. */
+    fun withAgeRange(range: AgeRange?): Profile = copy(ageRange = range, band = range?.band ?: band)
+
+    /** What a parent sees for the age: the range, or [none] when it was skipped. */
+    fun ageLabel(none: String = ""): String = ageRange?.label ?: none
 
     /** "Leo's", or "Kids'" for a name ending in s. */
     val possessive: String get() = if (name.endsWith("s", ignoreCase = true)) "$name'" else "$name's"
