@@ -113,6 +113,7 @@ After that, opening the app asks for the passkey and then shows the home screen:
 - **Remove added time.** When time was added to a limit today from the block screen, its edit screen says how much and offers **Remove added time**. That takes back all of today's added time for that limit, including "rest of today". If the limit is then used up, the app is blocked again within a couple of seconds.
 - **See screen time history** shows a chart of TV time by day (last 7), week (last 8) or month (last 6). Left and right on the chart pick a bar; the list beside it shows the most used apps in that period. History starts the first night after this version is installed, and the last 400 days are kept in `history.json`.
 - **Change passkey** asks for the current passkey, then the new one twice. Wrong current passkeys count toward the same 5-try lockout.
+- **Recovery codes**, for a forgotten passkey (see Forgotten passkey). It says how many are left, in pink when there are none.
 - When both permissions are granted, the home screen just says "Tracking is on." If one is missing, a card says which, why it's needed, and offers a button to the matching system screen and the `adb` command.
 
 The app locks again whenever it goes to the background, so returning to it from the recent apps list asks for the passkey.
@@ -122,7 +123,7 @@ The app locks again whenever it goes to the background, so returning to it from 
 The passkey works like an Xbox passkey: it's 6 presses of the remote's arrow buttons, for example up, up, left, down, right, up. That gives 4,096 possible passkeys, and after 5 wrong tries entry is locked for a minute.
 
 - The screen shows only six circles that fill in as you press. Every arrow fills the next circle the same way, so someone watching the TV can't tell which arrows you pressed. Only someone watching your hand on the remote could.
-- The passkey is checked as soon as the sixth press is in. There is no OK step. OK, the number keys, and holding an arrow down do nothing extra.
+- The passkey is checked as soon as the sixth press is in. There is no OK step. The number keys and holding an arrow down do nothing extra. OK does nothing either, except on the parent passkey screen of a TV with recovery codes, where it opens the screen for one.
 - Back clears a partial entry. Back again leaves the screen.
 - A wrong passkey clears the entry and shows how many tries are left. After 5 wrong tries in a row, entry is locked for 60 seconds with a countdown. The lockout is shared by every passkey prompt in the app and isn't reset by leaving the screen.
 
@@ -139,7 +140,11 @@ The passkey works like an Xbox passkey: it's 6 presses of the remote's arrow but
 
 On a TV signed in to TubeGuard, a parent can set a new parent passkey from the TV's settings page in the TubeGuard parent app, by pressing arrows twice. The phone sends the TV only a salted hash of the new passkey, never the passkey, and every parent in the family gets an email. The TV picks it up within a few minutes while it is on, clears any lockout, and says once in Settings that the passkey was changed in the TubeGuard app.
 
-On a TV that is not signed in, there is no recovery code yet. Turn debugging back on, connect with `adb`, and run:
+Any TV can also have recovery codes. On the settings screen, **Recovery codes** makes 5 codes of 12 arrow presses each, shown as arrows in groups of four (for example ↑↓←→  ↑↑↓↓  ←→←→). Write them down and keep them away from your child. They are shown only once: the TV keeps only a salted hash of each, so it can check a code but can't show it again. Making new codes stops the old ones from working.
+
+If you forget the parent passkey, press OK on the passkey screen and enter one of the codes. Each code works once. A right code lets you either **Choose a new passkey** (entered twice, without the old one) or **Open settings** as if you had entered the passkey. Wrong codes have their own 5-try lockout, so a child who locked out the passkey can't also block a code. With 12 presses there are about 16 million possible codes, so guessing one at 5 tries a minute would take years.
+
+On a TV that is not signed in and has no recovery codes left, turn debugging back on, connect with `adb`, and run:
 
 ```sh
 adb shell pm clear io.github.brynkng.tvlimiter
