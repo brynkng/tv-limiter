@@ -1,5 +1,6 @@
 package dev.tvlimiter.ui
 
+import dev.tvlimiter.domain.BedtimeSpan
 import dev.tvlimiter.domain.DayUsage
 import dev.tvlimiter.domain.GrantChoice
 import dev.tvlimiter.domain.InMemoryPinStore
@@ -10,6 +11,7 @@ import dev.tvlimiter.domain.PinHasher
 import dev.tvlimiter.domain.UsageLedger
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +25,8 @@ class BlockViewModelTest {
     private var usage = DayUsage(date = day.toString())
     private val grants = mutableListOf<Pair<String, GrantChoice>>()
     private var parentModeStarted = false
+    private var bedtime: BedtimeSpan? = null
+    private val stayOns = mutableListOf<GrantChoice>()
 
     private fun model(limits: List<Limit> = listOf(tvLimit, appLimit)) = BlockViewModel(
         blockedPackage = youtube,
@@ -36,7 +40,14 @@ class BlockViewModelTest {
         guard = guard,
         appLabel = { "YouTube" },
         startParentMode = { parentModeStarted = true },
+        bedtime = { bedtime },
+        stayOn = { choice ->
+            stayOns += choice
+            bedtime = null
+        },
     )
+
+    private val tonight = BedtimeSpan(LocalDateTime.parse("2026-11-10T20:00"), LocalDateTime.parse("2026-11-11T07:00"))
 
     private fun use(minutesOnYoutube: Long, otherMinutes: Long = 0) {
         usage = UsageLedger.charge(usage, youtube, minutesOnYoutube * 60, day)
@@ -142,5 +153,42 @@ class BlockViewModelTest {
         assertTrue(parentModeStarted)
         assertEquals(BlockStep.DONE, m.step)
         assertEquals(emptyList<Pair<String, GrantChoice>>(), grants)
+    }
+
+    @Test
+    fun `bedtime blocks even with time left and says when the TV turns back on`() {
+        use(10)
+        bedtime = tonight
+        val m = model()
+        assertEquals(BlockStep.CHOOSE, m.step)
+        assertEquals("It's bedtime", m.headline)
+        assertEquals("The TV turns back on at 7:00 AM.", m.bedtimeEnds)
+    }
+
+    @Test
+    fun `bedtime comes first, and staying on moves on to a limit that also ran out`() {
+        use(60)
+        bedtime = tonight
+        val m = model()
+        assertTrue(m.isBedtime)
+        m.requestPin()
+        m.submitPin("2468")
+        m.grant(GrantChoice.PLUS_30)
+
+        assertEquals(listOf(GrantChoice.PLUS_30), stayOns)
+        assertEquals(emptyList<Pair<String, GrantChoice>>(), grants)
+        assertEquals(BlockStep.GRANT, m.step)
+        assertEquals("YouTube is done for today", m.headline)
+    }
+
+    @Test
+    fun `staying on with time left lets the app resume`() {
+        use(10)
+        bedtime = tonight
+        val m = model()
+        m.requestPin()
+        m.submitPin("2468")
+        m.grant(GrantChoice.REST_OF_DAY)
+        assertEquals(BlockStep.DONE, m.step)
     }
 }
