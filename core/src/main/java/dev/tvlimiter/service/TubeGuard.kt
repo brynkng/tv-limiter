@@ -180,10 +180,11 @@ object TubeGuard {
     private fun linkedChildId(context: Context, profileId: String?): String? =
         ProfileLinks.childIdFor(profileId, ProfilesRepository.get(context).profiles(), TubeGuardLinkRepository.get(context).current().childList)
 
-    /** Keeps the children TubeGuard listed and links the only profile to the only child. */
+    /** Keeps the children TubeGuard listed, links the only profile to the only child, and names linked profiles after their child. */
     private fun childrenListed(context: Context, children: List<TubeGuardChild>, shortsBlocked: Boolean? = null) {
         TubeGuardLinkRepository.get(context).updateChildren(children, shortsBlocked)
         ProfilesRepository.get(context).autoLink(children)
+        ProfilesRepository.get(context).matchChildNames(children)
     }
 
     /** Sends whatever is queued. Safe to call from any thread. */

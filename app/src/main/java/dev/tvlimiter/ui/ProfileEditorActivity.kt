@@ -84,9 +84,18 @@ class ProfileEditorActivity : GuardedActivity() {
         content.addView(label(profile?.name ?: "Add a profile", sizeSp = 34f, bold = true))
 
         content.addView(label("Name", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 28))
-        val name = nameField()
-        nameField = name
-        content.addView(name, LinearLayout.LayoutParams(dp(480), -2).apply { topMargin = dp(10) })
+        val choice = profile?.let { choiceFor(it) }
+        val name: EditText? = if (choice?.nameLocked == true) {
+            // A linked profile is named after its TubeGuard child, so the name is only shown.
+            content.addView(label(profile.name, sizeSp = 22f, weight = Weight.MEDIUM).margins(this, top = 10))
+            content.addView(label(choice.nameNote, sizeSp = 15f, colorId = R.color.muted))
+            null
+        } else {
+            nameField().also {
+                nameField = it
+                content.addView(it, LinearLayout.LayoutParams(dp(480), -2).apply { topMargin = dp(10) })
+            }
+        }
 
         content.addView(label("Age range", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 32))
         if (draftAge == null && profile != null) content.addView(label("Not set yet. Pick one.", sizeSp = 15f, colorId = R.color.muted))
@@ -100,7 +109,7 @@ class ProfileEditorActivity : GuardedActivity() {
 
         if (profile == null) {
             content.addView(tvButton("Add this profile") { add() }.margins(this, top = 36))
-            (focusTag?.let { content.findViewWithTag<View>(it) } ?: name).requestFocus()
+            (focusTag?.let { content.findViewWithTag<View>(it) } ?: name)?.requestFocus()
             return
         }
 
@@ -201,13 +210,15 @@ class ProfileEditorActivity : GuardedActivity() {
         content.addView(row.fullWidth(this, top = 36))
     }
 
+    private fun choiceFor(profile: Profile) = ProfileChildChoice(
+        profile,
+        TubeGuardLinkRepository.get(this).current().childList,
+        connected = TubeGuard.isConnected(this),
+    )
+
     /** Which TubeGuard child this profile reports for. Only while the TV is connected to TubeGuard. */
     private fun childRow(profile: Profile) {
-        val choice = ProfileChildChoice(
-            profile,
-            TubeGuardLinkRepository.get(this).current().childList,
-            connected = TubeGuard.isConnected(this),
-        )
+        val choice = choiceFor(profile)
         if (!choice.visible) return
         content.addView(label("TubeGuard child", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 36))
         content.addView(label(choice.note, sizeSp = 15f, colorId = R.color.muted))
