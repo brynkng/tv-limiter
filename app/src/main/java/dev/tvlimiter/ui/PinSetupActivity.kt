@@ -10,7 +10,7 @@ import dev.tvlimiter.domain.Profiles
 /**
  * Chooses the parent passkey, entered twice. On first launch that's all. To change an existing
  * passkey, the current one is asked for first, so a child who finds the settings left open
- * can't replace it. A child's passkey is set from the parent's settings, which the parent
+ * can't replace it, unless a recovery code was just entered. A child's passkey is set from the parent's settings, which the parent
  * passkey already unlocked, so it is never asked for first.
  */
 class PinSetupActivity : TrackedActivity() {
@@ -29,8 +29,9 @@ class PinSetupActivity : TrackedActivity() {
         val profileId = intent.getStringExtra(EXTRA_PROFILE)
         childName = intent.getStringExtra(EXTRA_NAME).takeIf { profileId != null }
         val guard = PinRepository.guard(this, profileId)
-        changing = childName == null && intent.getBooleanExtra(EXTRA_CHANGE, false)
-        step = if (changing) Step.CURRENT else Step.NEW
+        val resetting = childName == null && intent.getBooleanExtra(EXTRA_RESET, false)
+        changing = childName == null && (resetting || intent.getBooleanExtra(EXTRA_CHANGE, false))
+        step = if (changing && !resetting) Step.CURRENT else Step.NEW
         pad = PinPadView(this)
         pad.bind(lockoutSeconds = { if (step == Step.CURRENT) guard.lockoutSecondsLeft() else 0 }) { pin ->
             // Checking and saving both hash the passkey, so they run here, off the main thread.
@@ -98,12 +99,17 @@ class PinSetupActivity : TrackedActivity() {
 
     companion object {
         private const val EXTRA_CHANGE = "change"
+        private const val EXTRA_RESET = "reset"
         private const val EXTRA_PROFILE = "profile"
         private const val EXTRA_NAME = "name"
 
         /** Opens the screen that replaces the current passkey after asking for it. */
         fun changeIntent(context: Context): Intent =
             Intent(context, PinSetupActivity::class.java).putExtra(EXTRA_CHANGE, true)
+
+        /** Opens the screen that replaces a forgotten parent passkey, once a recovery code has been entered. */
+        fun resetIntent(context: Context): Intent =
+            Intent(context, PinSetupActivity::class.java).putExtra(EXTRA_RESET, true)
 
         /** Opens the screen that sets or replaces one child's passkey. */
         fun profileIntent(context: Context, profileId: String, name: String): Intent =

@@ -14,6 +14,7 @@ import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.OnboardingRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
+import dev.tvlimiter.data.RecoveryRepository
 import dev.tvlimiter.data.SettingsSyncRepository
 import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.UsageRepository
@@ -110,6 +111,7 @@ class SettingsActivity : GuardedActivity() {
         parentModeRow()
         profilesSection(profiles.profiles)
         passkeyRow()
+        recoveryCodesRow()
         tubeGuardSection()
         permissions(several)
         notificationAccess()
@@ -214,6 +216,23 @@ class SettingsActivity : GuardedActivity() {
             },
         )
         content.addView(row.fullWidth(this, top = 40))
+    }
+
+    /** Codes for a forgotten parent passkey. Shown in the warning color until some exist. */
+    private fun recoveryCodesRow() {
+        val left = RecoveryRepository.guard(this).remaining()
+        val row = row()
+        val text = column()
+        text.addView(label("Recovery codes", sizeSp = 20f, weight = Weight.MEDIUM))
+        val status = when (left) {
+            0 -> "None yet. Make some in case you forget the parent passkey."
+            1 -> "1 code left, in case you forget the parent passkey."
+            else -> "$left codes left, in case you forget the parent passkey."
+        }
+        text.addView(label(status, sizeSp = 15f, colorId = if (left == 0) R.color.warn else R.color.muted))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(tvButton(if (left == 0) "Make codes" else "Manage codes") { startActivity(Intent(this, RecoveryCodesActivity::class.java)) })
+        content.addView(row.fullWidth(this, top = 24))
     }
 
     /** Signing this TV in to a TubeGuard family. Left out entirely in a build with no TubeGuard address. */
