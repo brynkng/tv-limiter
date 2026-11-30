@@ -177,4 +177,155 @@ class TimeUpTest {
         assertTrue(TimeUpWords.setting(10, seesShow = true).contains("when it ends"))
         assertEquals("The TV locks when it ends, or in 5 minutes at the most.", TimeUpWords.graceDetail(5, seesShow = true))
     }
+
+    // Finishing a show: what the cap leaves unfinished, and a parent's extra time.
+
+    private fun playingWith(leftMs: Long?, title: String = "Episode 4") = MediaNow.Playing(title, remainingMs = leftMs)
+    private val tenMinutes = 10 * 60_000L
+
+    @Test
+    fun `the cap ending a show with time left is kept for the ask`() {
+        val grace = ShowEnding()
+        grace.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        assertNull(grace.unfinished("k"))
+        assertEquals(GraceStep.BLOCK, grace.decide("k", youtube, tenMinutes, 10, playingWith(30 * 60_000L)))
+        assertEquals(Unfinished("k", youtube, "Episode 4", 30 * 60_000L), grace.unfinished("k"))
+        // Another run of the clock has nothing.
+        assertNull(grace.unfinished("other"))
+    }
+
+    @Test
+    fun `the ask rounds the minutes up, with at least 1 and at most 240`() {
+        assertEquals(1, Unfinished("k", youtube, null, 31_000).askMinutes)
+        assertEquals(1, Unfinished("k", youtube, null, 60_000).askMinutes)
+        assertEquals(2, Unfinished("k", youtube, null, 60_001).askMinutes)
+        assertEquals(31, Unfinished("k", youtube, null, 30 * 60_000L + 1).askMinutes)
+        assertEquals(240, Unfinished("k", youtube, null, 10 * 60 * 60_000L).askMinutes)
+    }
+
+    @Test
+    fun `a block after the show's own end keeps nothing`() {
+        val grace = ShowEnding()
+        grace.decide("k", youtube, 0, 10, playingWith(120_000))
+        assertEquals(GraceStep.BLOCK, grace.decide("k", youtube, 120_000 + ShowEnding.CREDITS_MS, 10, MediaNow.Idle))
+        assertNull(grace.unfinished("k"))
+        // Still playing in the credits at the end: the last 30 seconds are not worth asking about.
+        val other = ShowEnding()
+        other.decide("k2", youtube, 0, 10, playingWith(tenMinutes + ShowEnding.CREDITS_MS))
+        assertEquals(GraceStep.BLOCK, other.decide("k2", youtube, tenMinutes, 10, playingWith(ShowEnding.CREDITS_MS)))
+        assertNull(other.unfinished("k2"))
+    }
+
+    @Test
+    fun `a new title, leaving the app, and idle keep nothing`() {
+        val title = ShowEnding()
+        title.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        assertEquals(GraceStep.BLOCK, title.decide("k", youtube, 4_000, 10, playingWith(40 * 60_000L, "Episode 5")))
+        assertNull(title.unfinished("k"))
+
+        val left = ShowEnding()
+        left.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        left.onForeground("com.other")
+        assertEquals(GraceStep.BLOCK, left.decide("k", youtube, 4_000, 10, playingWith(40 * 60_000L)))
+        assertNull(left.unfinished("k"))
+
+        val otherApp = ShowEnding()
+        otherApp.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        assertEquals(GraceStep.BLOCK, otherApp.decide("k", "com.other", tenMinutes, 10, playingWith(40 * 60_000L)))
+        assertNull(otherApp.unfinished("k"))
+
+        val idle = ShowEnding()
+        idle.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        assertEquals(GraceStep.BLOCK, idle.decide("k", youtube, ShowEnding.STOPPED_MS, 10, MediaNow.Idle))
+        assertNull(idle.unfinished("k"))
+    }
+
+    @Test
+    fun `cap blocks with no view of the show, or no length, keep nothing`() {
+        val unknown = ShowEnding()
+        unknown.decide("k", youtube, 0, 10, MediaNow.Unknown)
+        assertEquals(GraceStep.BLOCK, unknown.decide("k", youtube, tenMinutes, 10, MediaNow.Unknown))
+        assertNull(unknown.unfinished("k"))
+
+        val noLength = ShowEnding()
+        noLength.decide("k", youtube, 0, 10, playing)
+        assertEquals(GraceStep.BLOCK, noLength.decide("k", youtube, tenMinutes, 10, playing))
+        assertNull(noLength.unfinished("k"))
+    }
+
+    @Test
+    fun `a blank title at the block still counts as the same show`() {
+        val grace = ShowEnding()
+        grace.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        grace.decide("k", youtube, 2_000, 10, playingWith(40 * 60_000L))
+        grace.decide("k", youtube, tenMinutes, 10, playingWith(30 * 60_000L, ""))
+        assertEquals("Episode 4", grace.unfinished("k")?.title)
+    }
+
+    @Test
+    fun `extending lets the show play for the minutes plus the credits`() {
+        val grace = ShowEnding()
+        grace.decide("k", youtube, 0, 10, playingWith(40 * 60_000L))
+        grace.decide("k", youtube, tenMinutes, 10, playingWith(30 * 60_000L))
+        val at = tenMinutes + 5_000
+        grace.extend("k", youtube, "Episode 4", 30, at)
+        assertEquals(at + 30 * 60_000L + ShowEnding.CREDITS_MS, grace.deadlineMs)
+        assertNull(grace.unfinished("k"))
+        // The app comes back and the show plays on.
+        assertEquals(GraceStep.CONTINUING, grace.decide("k", youtube, at + 2_000, 10, playingWith(29 * 60_000L)))
+        // The show ends sooner than the minutes: that is the end, plus the credits.
+        grace.decide("k", youtube, at + 4_000, 10, playingWith(60_000))
+        assertEquals(at + 4_000 + 60_000 + ShowEnding.CREDITS_MS, grace.deadlineMs)
+    }
+
+    @Test
+    fun `extended time never lengthens past the minutes when the show reports more left`() {
+        val grace = ShowEnding()
+        grace.extend("k", youtube, "Episode 4", 5, 0)
+        grace.decide("k", youtube, 2_000, 10, playingWith(60 * 60_000L))
+        assertEquals(5 * 60_000L + ShowEnding.CREDITS_MS, grace.deadlineMs)
+    }
+
+    @Test
+    fun `extended time still ends on a new title, leaving the app, and a minute of nothing playing`() {
+        fun extended(): ShowEnding = ShowEnding().also { it.extend("k", youtube, "Episode 4", 30, 0) }
+        assertEquals(GraceStep.BLOCK, extended().decide("k", youtube, 4_000, 10, playingWith(60_000, "Episode 5")))
+        assertEquals(GraceStep.BLOCK, extended().decide("k", "com.other", 4_000, 10, playingWith(60_000)))
+        assertEquals(GraceStep.BLOCK, extended().also { it.onForeground("com.other") }.decide("k", youtube, 4_000, 10, MediaNow.Unknown))
+        assertEquals(GraceStep.BLOCK, extended().decide("k", youtube, ShowEnding.STOPPED_MS, 10, MediaNow.Idle))
+    }
+
+    @Test
+    fun `after the extra time ends the run blocks again with no new ask`() {
+        val grace = ShowEnding()
+        grace.decide("k", youtube, 0, 10, playingWith(60 * 60_000L))
+        grace.decide("k", youtube, tenMinutes, 10, playingWith(50 * 60_000L))
+        grace.extend("k", youtube, "Episode 4", 5, tenMinutes)
+        val end = tenMinutes + 5 * 60_000L + ShowEnding.CREDITS_MS
+        assertEquals(GraceStep.BLOCK, grace.decide("k", youtube, end, 10, playingWith(40 * 60_000L)))
+        assertNull(grace.unfinished("k"))
+        assertEquals(GraceStep.BLOCK, grace.decide("k", youtube, end + 2_000, 10, playingWith(40 * 60_000L)))
+        assertNull(grace.unfinished("k"))
+    }
+
+    @Test
+    fun `extending with no minutes does nothing, and clear forgets everything`() {
+        val grace = ShowEnding()
+        grace.extend("k", youtube, null, 0, 0)
+        assertNull(grace.deadlineMs)
+        grace.decide("j", youtube, 0, 10, playingWith(40 * 60_000L))
+        grace.decide("j", youtube, tenMinutes, 10, playingWith(30 * 60_000L))
+        grace.clear()
+        assertNull(grace.unfinished("j"))
+        assertEquals(GraceStep.STARTED, grace.decide("j", youtube, tenMinutes + 1, 10, playing))
+    }
+
+    @Test
+    fun `the run key names bedtime first, then the limit that ran out`() {
+        val night = BedtimeSpan(LocalDateTime.of(2026, 12, 1, 20, 0), LocalDateTime.of(2026, 12, 2, 7, 0))
+        val used = usage(3600)
+        assertEquals("p:bed:${night.start}:", TimeUp.runKey("p", night, null, appLimit, used))
+        assertEquals("p:${TimeUp.limitKey(appLimit, used)}", TimeUp.runKey("p", null, null, appLimit, used))
+        assertNull(TimeUp.runKey("p", null, null, null, used))
+    }
 }

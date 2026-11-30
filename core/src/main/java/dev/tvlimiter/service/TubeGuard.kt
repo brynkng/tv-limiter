@@ -30,6 +30,8 @@ import dev.tvlimiter.domain.DayUsage
 import dev.tvlimiter.domain.Allowances
 import dev.tvlimiter.domain.BlockCache
 import dev.tvlimiter.domain.Fetch
+import dev.tvlimiter.domain.FinishShowFetch
+import dev.tvlimiter.domain.FinishShowSent
 import dev.tvlimiter.domain.Gate
 import dev.tvlimiter.domain.Moment
 import dev.tvlimiter.domain.OutcomeWire
@@ -311,6 +313,43 @@ object TubeGuard {
             }
         } catch (e: IOException) {
             AskResult.Unreachable
+        }
+    }
+
+    /**
+     * Tells the family's parents the show on screen has [minutes] left and asks if it may finish. [profileId] is the
+     * profile that was watching, whose linked child is named. Slow: call it off the main thread, for example on
+     * [screenWorker]. Never throws.
+     */
+    fun askFinishShow(context: Context, profileId: String?, minutes: Int, title: String, appName: String): FinishShowSent {
+        val app = context.applicationContext
+        val token = TubeGuardLinkRepository.get(app).current().deviceToken ?: return FinishShowSent.Unreachable
+        return try {
+            val body = TubeGuardWire.finishShowBody(minutes, title, appName, linkedChildId(app, profileId))
+            val reply = transport.post(TubeGuardWire.FINISH_SHOW_REQUESTS, token, body)
+            when {
+                reply.status in 200..299 -> TubeGuardWire.finishShowRequestId(reply.body)?.let { FinishShowSent.Sent(it) } ?: FinishShowSent.Unreachable
+                reply.status == 429 -> FinishShowSent.TooMany
+                reply.status in 400..499 && reply.status != 401 && reply.status != 408 -> FinishShowSent.Refused
+                else -> FinishShowSent.Unreachable
+            }
+        } catch (e: Exception) {
+            FinishShowSent.Unreachable
+        }
+    }
+
+    /** What TubeGuard says about a request to finish a show. Slow: call it off the main thread. Never throws. */
+    fun finishShowStatus(context: Context, requestId: String): FinishShowFetch {
+        val token = TubeGuardLinkRepository.get(context).current().deviceToken ?: return FinishShowFetch.Unreachable
+        return try {
+            val reply = transport.get(TubeGuardWire.finishShowPath(requestId), token)
+            when {
+                reply.status == 404 -> FinishShowFetch.Gone
+                reply.status in 200..299 -> TubeGuardWire.finishShowReply(reply.body) ?: FinishShowFetch.Unreachable
+                else -> FinishShowFetch.Unreachable
+            }
+        } catch (e: Exception) {
+            FinishShowFetch.Unreachable
         }
     }
 

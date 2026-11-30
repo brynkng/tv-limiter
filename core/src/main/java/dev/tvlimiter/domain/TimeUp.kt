@@ -20,6 +20,17 @@ object TimeUp {
     fun bedtimeKey(start: LocalDateTime, staysOnUntil: LocalDateTime?): String = "bed:$start:${staysOnUntil ?: ""}"
 
     /**
+     * The key of the run of the clock that blocks [profileId] now: tonight's bedtime when it is locking, else the
+     * limit that ran out, else null. The tracking service and the block screen both use it, so they agree on which
+     * run a finished show belongs to.
+     */
+    fun runKey(profileId: String, night: BedtimeSpan?, staysOnUntil: LocalDateTime?, limit: Limit?, usage: DayUsage): String? = when {
+        night != null -> "$profileId:${bedtimeKey(night.start, staysOnUntil)}"
+        limit != null -> "$profileId:${limitKey(limit, usage)}"
+        else -> null
+    }
+
+    /**
      * The soonest block coming for the app: the covering limit with the least time left, or bedtime, whichever is
      * sooner. Null when nothing will block it today, or when something already does.
      */
@@ -82,6 +93,15 @@ sealed interface MediaNow {
     data class Playing(val title: String, val remainingMs: Long?) : MediaNow
 }
 
+/**
+ * A show the time cap cut off while it still had time left. [remainingMs] is what the show had left at that moment.
+ * The block screen reads it to offer "Ask to finish the show".
+ */
+data class Unfinished(val key: String, val packageName: String, val title: String?, val remainingMs: Long) {
+    /** The minutes to ask a parent for: what is left, rounded up, at least 1 and at most [FinishShowAsk.MAX_MINUTES]. */
+    val askMinutes: Int get() = ((remainingMs + 59_999) / 60_000).coerceIn(1L, FinishShowAsk.MAX_MINUTES.toLong()).toInt()
+}
+
 enum class GraceStep {
     /** Block now. */
     BLOCK,
@@ -99,6 +119,10 @@ enum class GraceStep {
  * When the app says how long the show has left and it ends sooner, that is the end, plus a little for the credits.
  * Without notification access only the cap and leaving the app end it. Each run of the clock gets one chance:
  * reopening the app after it ended blocks at once. Kept in memory only.
+ *
+ * When the cap, not the show, ends the chance and the show still had more than the credits time left, it is kept as
+ * [unfinished] so the block screen can ask a parent for the rest. A parent's yes comes back as [extend]. That is the
+ * run's one extra chance: when it ends, nothing more is offered.
  */
 class ShowEnding {
     private data class Grace(
@@ -111,9 +135,37 @@ class ShowEnding {
 
     private var active: Grace? = null
     private val finished = LinkedHashSet<String>()
+    private val unfinished = LinkedHashMap<String, Unfinished>()
+    private val extended = LinkedHashSet<String>()
 
     /** How the chance in progress ends, for the notice: the time it ends at, in the same clock as [nowMs]. */
     @get:Synchronized val deadlineMs: Long? get() = active?.deadlineMs
+
+    /** The show the cap cut off in run [key], or null when there is none or a parent's extra time already ran. */
+    @Synchronized fun unfinished(key: String): Unfinished? = unfinished[key]
+
+    /**
+     * A parent said yes: lets the show of run [key] play on for [minutes] more, plus the credits, from [nowMs]. The
+     * usual endings still apply: a different show, leaving the app, nothing playing for a minute, or the show's own
+     * end. It is the run's last chance, so the run is not offered again.
+     */
+    @Synchronized fun extend(key: String, packageName: String, title: String?, minutes: Int, nowMs: Long) {
+        if (minutes <= 0) return
+        active?.takeIf { it.key != key }?.let { finish(it.key) }
+        finished -= key
+        unfinished -= key
+        if (extended.size > MAX_KEYS) extended.remove(extended.first())
+        extended += key
+        active = Grace(key, packageName, nowMs + minutes * 60_000L + CREDITS_MS, title?.takeIf { it.isNotBlank() }, nowMs)
+    }
+
+    /** Forgets everything. For tests that share the one instance. */
+    @Synchronized fun clear() {
+        active = null
+        finished.clear()
+        unfinished.clear()
+        extended.clear()
+    }
 
     @Synchronized fun decide(key: String, packageName: String, nowMs: Long, graceMinutes: Int, media: MediaNow): GraceStep {
         if (graceMinutes <= 0 || key in finished) return GraceStep.BLOCK
@@ -126,7 +178,8 @@ class ShowEnding {
             active = Grace(key, packageName, deadline, playing?.title?.takeIf { it.isNotBlank() }, if (playing != null) nowMs else null)
             return GraceStep.STARTED
         }
-        if (packageName != current.packageName || nowMs >= current.deadlineMs) return block(current)
+        if (packageName != current.packageName) return block(current)
+        if (nowMs >= current.deadlineMs) return block(current, media)
         return when (media) {
             MediaNow.Unknown -> GraceStep.CONTINUING
             MediaNow.Idle -> {
@@ -153,9 +206,23 @@ class ShowEnding {
         if (packageName != null && packageName != current.packageName) finish(current.key)
     }
 
-    private fun block(grace: Grace): GraceStep {
+    /** Ends the chance. [capped] is the media when the cap ran out, so a show left unfinished can be noted. */
+    private fun block(grace: Grace, capped: MediaNow? = null): GraceStep {
         finish(grace.key)
+        if (capped != null) noteUnfinished(grace, capped)
         return GraceStep.BLOCK
+    }
+
+    /** Notes the show when the cap ended it with more than the credits time left and it is still the same show. */
+    private fun noteUnfinished(grace: Grace, media: MediaNow) {
+        if (grace.key in extended) return
+        val playing = media as? MediaNow.Playing ?: return
+        val left = playing.remainingMs ?: return
+        if (left <= CREDITS_MS) return
+        val title = playing.title.takeIf { it.isNotBlank() }
+        if (title != null && grace.title != null && title != grace.title) return
+        if (unfinished.size > MAX_KEYS) unfinished.remove(unfinished.keys.first())
+        unfinished[grace.key] = Unfinished(grace.key, grace.packageName, grace.title ?: title, left)
     }
 
     private fun finish(key: String) {
@@ -165,6 +232,9 @@ class ShowEnding {
     }
 
     companion object {
+        /** The one instance, shared by the tracking service and the block screen. */
+        val shared = ShowEnding()
+
         const val CREDITS_MS = 30_000L
         const val STOPPED_MS = 60_000L
         private const val MAX_KEYS = 100

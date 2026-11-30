@@ -122,6 +122,40 @@ object TubeGuardWire {
 
     fun approvePath(watchEventId: String) = "${watchPath(watchEventId)}/approve"
 
+    /** A request to finish a show (POST), and one request's answer (GET). */
+    const val FINISH_SHOW_REQUESTS = "/api/device/finish-show-requests"
+
+    fun finishShowPath(requestId: String) = "$FINISH_SHOW_REQUESTS/${java.net.URLEncoder.encode(requestId, "UTF-8")}"
+
+    /** The ask to finish a show. [childId] is the linked TubeGuard child, or null. TubeGuard cuts the text to length. */
+    fun finishShowBody(minutes: Int, title: String, appName: String, childId: String?): String = buildJsonObject {
+        put("minutes", minutes)
+        put("title", title.trim().take(MAX_FINISH_TITLE))
+        put("appName", appName.trim().take(MAX_FINISH_APP))
+        childId?.let { put("childId", it) }
+    }.toString()
+
+    /** The id TubeGuard gave a new request to finish a show, or null when the reply doesn't carry one. */
+    fun finishShowRequestId(body: String): String? = errorField(body, "requestId")?.takeIf { it.isNotEmpty() }
+
+    /** A request's status and minutes, or null when the reply isn't one this TV understands. */
+    fun finishShowReply(body: String): FinishShowFetch.Got? = try {
+        val root = Json.parseToJsonElement(body).jsonObject
+        val status = when (root["status"]?.jsonPrimitive?.contentOrNull) {
+            "pending" -> FinishShowStatus.PENDING
+            "approved" -> FinishShowStatus.APPROVED
+            "denied" -> FinishShowStatus.DENIED
+            "expired" -> FinishShowStatus.EXPIRED
+            else -> null
+        }
+        status?.let { FinishShowFetch.Got(it, root["minutes"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()) }
+    } catch (e: Exception) {
+        null
+    }
+
+    private const val MAX_FINISH_TITLE = 200
+    private const val MAX_FINISH_APP = 80
+
     const val MAX_TITLE = 500
     const val MAX_CHANNEL = 200
     const val MAX_NAME = 100
