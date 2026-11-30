@@ -260,7 +260,7 @@ class SettingsActivity : GuardedActivity() {
             val hasPasskey = PinRepository.guard(this, profile.id).hasPin()
             val item = focusRow { startActivity(ProfileEditorActivity.intent(this, profile.id)) }
             item.addView(label(profile.name, sizeSp = 20f, weight = Weight.MEDIUM), LinearLayout.LayoutParams(0, -2, 1f))
-            item.addView(label(profile.ageLabel(none = "Age not set"), sizeSp = 16f, colorId = R.color.muted), LinearLayout.LayoutParams(dp(240), -2))
+            item.addView(label(profile.ageLabel(none = "Age not set (default under 7)"), sizeSp = 16f, colorId = R.color.muted), LinearLayout.LayoutParams(dp(240), -2))
             val status = if (hasPasskey) "Passkey set" else "No passkey"
             item.addView(
                 label(status, sizeSp = 16f, colorId = R.color.muted).apply { gravity = Gravity.END },

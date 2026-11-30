@@ -48,7 +48,7 @@ class ProfilesTest {
     fun `the age shows the range, or nothing before one is picked`() {
         assertEquals("10 to 12", young.withAgeRange(AgeRange.AGE_10_TO_12).ageLabel())
         assertEquals("", young.ageLabel())
-        assertEquals("Age not set", young.ageLabel(none = "Age not set"))
+        assertEquals("Age not set (default under 7)", young.ageLabel(none = "Age not set (default under 7)"))
     }
 
     @Test
