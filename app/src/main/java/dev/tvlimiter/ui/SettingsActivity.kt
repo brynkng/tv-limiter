@@ -27,8 +27,11 @@ import dev.tvlimiter.domain.Limit
 import dev.tvlimiter.domain.LinkStatus
 import dev.tvlimiter.domain.Profile
 import dev.tvlimiter.domain.Profiles
+import dev.tvlimiter.domain.ShowEnding
+import dev.tvlimiter.domain.TimeUpWords
 import dev.tvlimiter.domain.NotificationAccessGuide
 import dev.tvlimiter.domain.TvSettingsLock
+import dev.tvlimiter.service.MediaPeek
 import dev.tvlimiter.service.TrackingService
 import dev.tvlimiter.service.TubeGuard
 import java.time.LocalDate
@@ -117,6 +120,7 @@ class SettingsActivity : GuardedActivity() {
         buttons.addView(tvButton("Add an app") { startActivity(Intent(this, AppPickerActivity::class.java).withProfile(profileId)) }.margins(this, end = 12))
         buttons.addView(tvButton("See screen time history") { startActivity(Intent(this, ReportActivity::class.java).withProfile(profileId)) })
         content.addView(buttons.margins(this, top = 24))
+        timeUpSection()
         parentModeRow()
         profilesSection(profiles.profiles)
         tubeGuardSection()
@@ -173,6 +177,47 @@ class SettingsActivity : GuardedActivity() {
             LinearLayout.LayoutParams(-2, -2),
         )
         return row
+    }
+
+    /** The warnings before a limit or bedtime blocks an app, and whether a show may finish first. For every profile. */
+    private fun timeUpSection() {
+        val options = OptionsRepository.get(this)
+        content.addView(label("When time runs out", sizeSp = 20f, weight = Weight.MEDIUM).margins(this, top = 40))
+        val warningsOn = options.warnings()
+        optionRow(
+            title = if (warningsOn) "Warnings: on" else "Warnings: off",
+            detail = if (warningsOn) {
+                "A note appears over the show 10, 5 and 1 minutes before a limit or bedtime."
+            } else {
+                "The app is covered with no warning when time runs out."
+            },
+            button = if (warningsOn) "Turn off" else "Turn on",
+            tag = TAG_WARNINGS,
+            top = 12,
+        ) { options.setWarnings(!warningsOn) }
+        val minutes = options.finishShowMinutes()
+        optionRow(
+            title = if (minutes > 0) "Finish the show: up to $minutes min" else "Finish the show: off",
+            detail = TimeUpWords.setting(minutes, MediaPeek.seesShows(this)),
+            button = "Change",
+            tag = TAG_FINISH_SHOW,
+            top = 12,
+        ) { options.setFinishShowMinutes(ShowEnding.nextChoice(minutes)) }
+    }
+
+    private fun optionRow(title: String, detail: String, button: String, tag: String, top: Int, onClick: () -> Unit) {
+        val row = row()
+        val text = column()
+        text.addView(label(title, sizeSp = 18f, weight = Weight.MEDIUM))
+        text.addView(label(detail, sizeSp = 15f, colorId = R.color.muted))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(
+            tvButton(button) {
+                onClick()
+                render(focusTag = tag)
+            }.apply { this.tag = tag },
+        )
+        content.addView(row.fullWidth(this, top = top))
     }
 
     /** Parent mode can also start here, and this is where a parent ends it early. */
@@ -469,6 +514,8 @@ class SettingsActivity : GuardedActivity() {
         private const val TAG_TUBEGUARD = "tubeguard"
         private const val TAG_ADVANCED = "advanced"
         private const val TAG_TV_SETTINGS = "tv_settings"
+        private const val TAG_WARNINGS = "warnings"
+        private const val TAG_FINISH_SHOW = "finish_show"
 
         /** The child whose limits the home screen last showed, kept while the app runs. */
         private var shownProfileId: String? = null

@@ -31,6 +31,12 @@ interface HostApp {
     /** The parent passkey screen that covers the TV's own Settings app. */
     fun tvSettingsLockScreen(context: Context): Intent
 
+    /**
+     * Shows a short note over whatever is playing, such as a warning that time is nearly up. It takes no focus, so
+     * the show keeps playing. Safe to call from the tracking thread.
+     */
+    fun showTimeNotice(headline: String, detail: String?)
+
     companion object {
         lateinit var current: HostApp
     }

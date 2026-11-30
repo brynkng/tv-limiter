@@ -21,12 +21,19 @@ import android.os.SystemClock
 import android.util.Log
 import dev.tvlimiter.core.R
 import dev.tvlimiter.data.BedtimeRepository
+import dev.tvlimiter.data.InstalledApps
 import dev.tvlimiter.data.LimitsRepository
 import dev.tvlimiter.data.OptionsRepository
 import dev.tvlimiter.data.PinRepository
 import dev.tvlimiter.data.ProfilesRepository
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.domain.Gate
+import dev.tvlimiter.domain.GraceStep
+import dev.tvlimiter.domain.MediaNow
+import dev.tvlimiter.domain.ShowEnding
+import dev.tvlimiter.domain.TimeUp
+import dev.tvlimiter.domain.TimeUpWords
+import dev.tvlimiter.domain.Warnings
 import dev.tvlimiter.domain.LimitEvaluator
 import dev.tvlimiter.domain.MonitoredNotice
 import dev.tvlimiter.domain.Allowances
@@ -37,7 +44,8 @@ import dev.tvlimiter.domain.ViewerGate
 
 /**
  * Polls usage events, charges foreground time, and covers an app with the block screen when it
- * runs out or at the profile's bedtime. The time goes to whoever picked on the "Who's watching" screen, and an app opened
+ * runs out or at the profile's bedtime. A notice warns 10, 5 and 1 minutes before, and a parent can let a child finish
+ * the show that was on when time ran out. The time goes to whoever picked on the "Who's watching" screen, and an app opened
  * before anyone picked is covered by that screen. A TV with one profile and no passkey on it
  * never shows that screen. The TV's own Settings app is covered by the parent passkey screen unless the parent
  * turned that off.
@@ -46,6 +54,8 @@ class TrackingService : Service() {
     private lateinit var thread: HandlerThread
     private lateinit var handler: Handler
     private val accountant = TickAccountant(INTERVAL_MILLIS)
+    private val warnings = Warnings()
+    private val showEnding = ShowEnding()
     private var foreground: String? = null
     private var lastQueryEnd = 0L
     private val settingsPackages by lazy {
@@ -125,6 +135,8 @@ class TrackingService : Service() {
         lastQueryEnd = now
 
         val pkg = foreground
+        // Leaving the app ends any show it was finishing, even for the home screen, which is never counted.
+        showEnding.onForeground(pkg)
         // Looked up each tick so switching the default launcher takes effect right away.
         val exempt = ExemptPackages(packageName, homePackages(packageManager))
         // A second check on top of the screen-off broadcast, in case that one was missed.
@@ -159,8 +171,40 @@ class TrackingService : Service() {
 
         val usage = UsageRepository.get(this, profileId)
         if (seconds > 0) usage.charge(pkg, seconds)
-        val evaluation = LimitEvaluator.evaluate(LimitsRepository.get(this, profileId).all(), usage.today(), usage.weekday(), pkg)
-        if (evaluation.blocking != null || BedtimeRepository.get(this, profileId).locking() != null) showBlock(pkg, profileId)
+        val today = usage.today()
+        val evaluation = LimitEvaluator.evaluate(LimitsRepository.get(this, profileId).all(), today, usage.weekday(), pkg)
+        val bedtime = BedtimeRepository.get(this, profileId)
+        val options = OptionsRepository.get(this)
+        val night = bedtime.locking()
+        val limit = evaluation.blocking?.limit
+        val runOut = when {
+            night != null -> "$profileId:${TimeUp.bedtimeKey(night.start, bedtime.staysOnUntil())}"
+            limit != null -> "$profileId:${TimeUp.limitKey(limit, today)}"
+            else -> null
+        }
+        if (runOut != null) return blockOrFinishShow(runOut, pkg, profileId, options.finishShowMinutes(), isBedtime = night != null)
+        if (!options.warnings()) return
+        val upcoming = TimeUp.next(evaluation, today, bedtime.bedtime(), bedtime.staysOnUntil(), bedtime.now()) ?: return
+        val minutes = warnings.check(upcoming.copy(key = "$profileId:${upcoming.key}")) ?: return
+        HostApp.current.showTimeNotice(
+            TimeUpWords.warning(minutes, upcoming, InstalledApps.label(packageManager, pkg)),
+            TimeUpWords.warningDetail(options.finishShowMinutes(), MediaPeek.seesShows(this)),
+        )
+    }
+
+    /** Covers the app, unless the child may still finish the show that was on when time ran out. */
+    private fun blockOrFinishShow(runOut: String, pkg: String, profileId: String, graceMinutes: Int, isBedtime: Boolean) {
+        // Only asks the media session while finishing a show is on, since that is the only time it matters.
+        val media = if (graceMinutes > 0) MediaPeek.of(this, pkg) else MediaNow.Unknown
+        val now = SystemClock.elapsedRealtime()
+        when (showEnding.decide(runOut, pkg, now, graceMinutes, media)) {
+            GraceStep.BLOCK -> showBlock(pkg, profileId)
+            GraceStep.STARTED -> {
+                val left = ((showEnding.deadlineMs ?: now) - now + 59_999) / 60_000
+                HostApp.current.showTimeNotice(TimeUpWords.graceHeadline(isBedtime), TimeUpWords.graceDetail(left.coerceAtLeast(1), media != MediaNow.Unknown))
+            }
+            GraceStep.CONTINUING -> Unit
+        }
     }
 
     private fun gate(): Gate {

@@ -41,7 +41,7 @@ object PermissionStatus {
      * The notification listener that follows YouTube. A build with no TubeGuard address has none. Debug builds use
      * the detection recorder, which extends the real one, so the access granted to it before still works.
      */
-    private fun listener(context: Context) = ComponentName(context.packageName, context.getString(R.string.tubeguard_listener_class))
+    fun listener(context: Context) = ComponentName(context.packageName, context.getString(R.string.tubeguard_listener_class))
 
     fun hasNotificationListener(context: Context): Boolean =
         try {

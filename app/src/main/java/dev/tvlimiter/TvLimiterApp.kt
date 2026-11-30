@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import dev.tvlimiter.service.HostApp
 import dev.tvlimiter.ui.BlockActivity
+import dev.tvlimiter.ui.TimeUpNotice
 import dev.tvlimiter.ui.TvSettingsLockActivity
 import dev.tvlimiter.ui.VideoBlockActivity
 import dev.tvlimiter.ui.WhoActivity
@@ -32,4 +33,8 @@ class TvLimiterApp : Application(), HostApp {
     override fun videoBlockScreen(context: Context): Intent = VideoBlockActivity.intent(context)
 
     override fun tvSettingsLockScreen(context: Context): Intent = TvSettingsLockActivity.intent(context)
+
+    private val timeNotice by lazy { TimeUpNotice(this) }
+
+    override fun showTimeNotice(headline: String, detail: String?) = timeNotice.show(headline, detail)
 }
