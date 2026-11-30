@@ -12,8 +12,9 @@ class SettingsUnlock {
     var isUnlocked: Boolean = false
         private set
 
+    /** Ignored once every settings screen has left, so a passkey still being checked then can't unlock them behind the owner's back. */
     fun unlock() {
-        isUnlocked = true
+        if (started > 0) isUnlocked = true
     }
 
     fun onStarted() {
