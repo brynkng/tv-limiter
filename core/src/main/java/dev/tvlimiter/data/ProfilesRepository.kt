@@ -60,10 +60,13 @@ class ProfilesRepository(private val store: JsonFileStore<ProfilesFile>) {
             ).also { instance = it }
         }
 
-        /** Adds a profile whose limits and bedtime start as a copy of the default profile's. */
-        fun add(context: Context, name: String, ageRange: AgeRange): Profile {
+        /**
+         * Adds a profile whose limits and bedtime start as a copy of the default profile's. [tubeGuardChildId] links it to
+         * that TubeGuard child and counts as a parent's choice.
+         */
+        fun add(context: Context, name: String, ageRange: AgeRange, tubeGuardChildId: String? = null): Profile {
             val repo = get(context)
-            val profile = Profile(Profiles.newId(repo.profiles().map { it.id }.toSet()), name, ageRange.band, ageRange = ageRange)
+            val profile = Profiles.newProfile(repo.profiles().map { it.id }.toSet(), name, ageRange, tubeGuardChildId)
             val shared: List<Limit> = LimitsRepository.get(context).all()
             LimitsRepository.get(context, profile.id).replaceAll(shared)
             BedtimeRepository.get(context, profile.id).replace(BedtimeRepository.get(context).bedtime())

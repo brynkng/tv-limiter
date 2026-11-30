@@ -26,7 +26,10 @@ import dev.tvlimiter.data.TubeGuardLinkRepository
 import dev.tvlimiter.data.TubeGuardTransport
 import dev.tvlimiter.data.UsageRepository
 import dev.tvlimiter.data.UsageUploader
+import dev.tvlimiter.domain.AddChildRequest
+import dev.tvlimiter.domain.AddChildResult
 import dev.tvlimiter.domain.DayUsage
+import dev.tvlimiter.domain.FamilyChildrenResult
 import dev.tvlimiter.domain.Allowances
 import dev.tvlimiter.domain.BlockCache
 import dev.tvlimiter.domain.Fetch
@@ -185,6 +188,64 @@ object TubeGuard {
         TubeGuardLinkRepository.get(context).updateChildren(children, shortsBlocked)
         ProfilesRepository.get(context).autoLink(children)
         ProfilesRepository.get(context).matchChildNames(children)
+    }
+
+    // Linking a child to a new profile ---------------------------------------------------------------------
+
+    /**
+     * Asks TubeGuard for every child of the family, for the new profile screen. [done] runs on the worker thread.
+     * A token TubeGuard refuses disconnects this TV, as it does anywhere else.
+     */
+    fun familyChildren(context: Context, done: (FamilyChildrenResult) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val result = synchronized(this) {
+                val token = TubeGuardLinkRepository.get(app).current().deviceToken
+                if (!isConnected(app) || token.isNullOrEmpty()) return@synchronized FamilyChildrenResult.Disconnected
+                val answer = try {
+                    val reply = transport.get(TubeGuardWire.DEVICE_CHILDREN, token)
+                    TubeGuardWire.familyChildrenResult(reply.status, reply.body)
+                } catch (e: IOException) {
+                    FamilyChildrenResult.Offline
+                } catch (e: Exception) {
+                    Log.w(TAG, "Listing the family's children failed: ${e.javaClass.simpleName}")
+                    FamilyChildrenResult.Failed
+                }
+                if (answer == FamilyChildrenResult.Disconnected) removedByParent(app)
+                answer
+            }
+            done(result)
+        }
+    }
+
+    /**
+     * Links a child to this TV, or creates one and links it. On success the TV's child list and profiles are brought
+     * up to date before [done] runs, on the worker thread, so a profile linked to the child counts as linked.
+     */
+    fun addChildToTv(context: Context, request: AddChildRequest, done: (AddChildResult) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val result = synchronized(this) {
+                val token = TubeGuardLinkRepository.get(app).current().deviceToken
+                if (!isConnected(app) || token.isNullOrEmpty()) return@synchronized AddChildResult.Disconnected
+                val answer = try {
+                    val reply = transport.post(TubeGuardWire.DEVICE_CHILDREN, token, request.body())
+                    TubeGuardWire.addChildResult(reply.status, reply.body)
+                } catch (e: IOException) {
+                    AddChildResult.Offline
+                } catch (e: Exception) {
+                    Log.w(TAG, "Adding a child failed: ${e.javaClass.simpleName}")
+                    AddChildResult.Failed
+                }
+                when (answer) {
+                    is AddChildResult.Added -> childrenListed(app, answer.children)
+                    AddChildResult.Disconnected -> removedByParent(app)
+                    else -> Unit
+                }
+                answer
+            }
+            done(result)
+        }
     }
 
     /** Sends whatever is queued. Safe to call from any thread. */

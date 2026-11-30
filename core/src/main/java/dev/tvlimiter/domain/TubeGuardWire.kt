@@ -97,6 +97,9 @@ object TubeGuardWire {
     const val DEVICE_AUTH_TOKEN = "/api/device-auth/token"
     const val SETTINGS_SYNC = "/api/device/settings/sync"
 
+    /** The family's children (GET), and linking one to this TV or creating one (POST). */
+    const val DEVICE_CHILDREN = "/api/device/children"
+
     /** The settings sync body's version. The backend refuses any other. */
     const val SETTINGS_SCHEMA_VERSION = 1
     private const val WATCHES = "/api/device/watches"
@@ -418,6 +421,74 @@ object TubeGuardWire {
         TubeGuardChild(id, name, shortsBlocked = child["shorts"]?.jsonPrimitive?.contentOrNull == "block")
     }
 
+    // Linking a child to a new profile ---------------------------------------------------------------------
+
+    /** The ids TubeGuard uses for an age range, which are the ones the TV already saves. */
+    private val presetIds: Map<AgeRange, String> = AgeRange.entries.associateWith { Json.encodeToString(AgeRange.serializer(), it).trim('"') }
+
+    fun presetId(range: AgeRange): String = presetIds.getValue(range)
+
+    /** The age range for a preset id, or null for one this TV doesn't know. */
+    fun ageRangeOf(preset: String?): AgeRange? = presetIds.entries.firstOrNull { it.value == preset }?.key
+
+    /** Body for linking a child the family already has to this TV. */
+    fun attachChildBody(childId: String): String = buildJsonObject { put("childId", childId) }.toString()
+
+    /** Body for creating a child. The age range becomes the child's TubeGuard age setting. */
+    fun createChildBody(name: String, preset: AgeRange, timeZone: String): String = buildJsonObject {
+        put("name", name.trim().take(MAX_NAME))
+        put("preset", presetId(preset))
+        put("timeZone", timeZone)
+    }.toString()
+
+    /** Every child of the family, or null when the reply isn't a list (a child with no id is skipped). */
+    fun familyChildren(body: String): List<FamilyChild>? = try {
+        (Json.parseToJsonElement(body).jsonObject["children"] as? JsonArray)?.mapNotNull {
+            val child = it as? JsonObject ?: return@mapNotNull null
+            val id = child["id"]?.jsonPrimitive?.contentOrNull?.takeIf { v -> v.isNotEmpty() } ?: return@mapNotNull null
+            FamilyChild(
+                id = id,
+                name = child["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                preset = child["preset"]?.jsonPrimitive?.contentOrNull,
+                onThisTv = child["onThisTv"]?.jsonPrimitive?.contentOrNull == "true",
+            )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** The answer to [familyChildren]'s request, from the HTTP status and body. */
+    fun familyChildrenResult(status: Int, body: String): FamilyChildrenResult = when {
+        status == 401 -> FamilyChildrenResult.Disconnected
+        status in 200..299 -> familyChildren(body)?.let { FamilyChildrenResult.Listed(it) } ?: FamilyChildrenResult.Failed
+        else -> FamilyChildrenResult.Failed
+    }
+
+    /** The answer to linking or creating a child. A 403 paid_required carries the page where a parent can upgrade. */
+    fun addChildResult(status: Int, body: String): AddChildResult = when {
+        status == 401 -> AddChildResult.Disconnected
+        status in 200..299 -> parseAdded(body) ?: AddChildResult.Failed
+        status == 403 && errorCode(body) == "paid_required" -> AddChildResult.PaidRequired(errorField(body, "upgradeUrl")?.takeIf { isWebAddress(it) })
+        else -> AddChildResult.Failed
+    }
+
+    private fun parseAdded(body: String): AddChildResult.Added? = try {
+        val root = Json.parseToJsonElement(body).jsonObject
+        val child = root["child"] as? JsonObject
+        val id = child?.get("id")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+        val children = childrenIn(root)
+        if (child == null || id == null || children == null) {
+            null
+        } else {
+            AddChildResult.Added(
+                FamilyChild(id, child["name"]?.jsonPrimitive?.contentOrNull.orEmpty(), child["preset"]?.jsonPrimitive?.contentOrNull, onThisTv = true),
+                children,
+            )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun parsePaired(body: String): PairResult.Paired? = try {
         val root = Json.parseToJsonElement(body).jsonObject
         val token = root["deviceToken"]?.jsonPrimitive?.contentOrNull
@@ -429,4 +500,51 @@ object TubeGuardWire {
         null
     }
 
+}
+
+/** A child of the family as TubeGuard lists them for a new profile. [preset] is TubeGuard's age setting id, or null if unknown. */
+data class FamilyChild(val id: String, val name: String, val preset: String?, val onThisTv: Boolean) {
+    /** The age range [preset] stands for, or null when it isn't one this TV knows. */
+    val ageRange: AgeRange? get() = TubeGuardWire.ageRangeOf(preset)
+}
+
+/** What asking for the family's children came to. */
+sealed interface FamilyChildrenResult {
+    data class Listed(val children: List<FamilyChild>) : FamilyChildrenResult
+
+    /** The TV couldn't reach TubeGuard. */
+    data object Offline : FamilyChildrenResult
+
+    data object Failed : FamilyChildrenResult
+
+    /** The token was refused: a parent removed this TV. */
+    data object Disconnected : FamilyChildrenResult
+}
+
+/** What linking or creating a child came to. */
+sealed interface AddChildResult {
+    /** The child is on this TV now. [children] is every child this TV lists. */
+    data class Added(val child: FamilyChild, val children: List<TubeGuardChild>) : AddChildResult
+
+    /** A second child needs the paid plan. [upgradeUrl] is where a parent upgrades, or null when TubeGuard sent none. */
+    data class PaidRequired(val upgradeUrl: String?) : AddChildResult
+
+    data object Offline : AddChildResult
+
+    data object Failed : AddChildResult
+
+    data object Disconnected : AddChildResult
+}
+
+/** What a parent asked for: a child the family has, or a new one. */
+sealed interface AddChildRequest {
+    fun body(): String
+
+    data class Attach(val childId: String) : AddChildRequest {
+        override fun body() = TubeGuardWire.attachChildBody(childId)
+    }
+
+    data class Create(val name: String, val preset: AgeRange, val timeZone: String) : AddChildRequest {
+        override fun body() = TubeGuardWire.createChildBody(name, preset, timeZone)
+    }
 }

@@ -94,6 +94,10 @@ object Profiles {
         }
     }
 
+    /** A new profile for [ageRange], optionally linked to a TubeGuard child (which counts as a parent's choice). */
+    fun newProfile(existingIds: Set<String>, name: String, ageRange: AgeRange, tubeGuardChildId: String? = null): Profile =
+        Profile(newId(existingIds), name, ageRange.band, tubeGuardChildId = tubeGuardChildId, linkChosen = tubeGuardChildId != null, ageRange = ageRange)
+
     /** The default profile keeps today's files where they are; each other profile's go in its own folder. */
     fun dataFile(filesDir: File, profileId: String, name: String): File =
         if (profileId == DEFAULT_ID) File(filesDir, name) else File(folder(filesDir, profileId), name)
