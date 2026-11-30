@@ -220,22 +220,23 @@ class SettingsActivity : GuardedActivity() {
         content.addView(row.fullWidth(this, top = top))
     }
 
-    /** Parent mode can also start here, and this is where a parent ends it early. */
+    /** Parent mode starts from the block screens and the "who is watching" screen. Settings only shows it while it is on, so a parent can end it early. */
     private fun parentModeRow() {
         val on = ParentMode.shared.active
+        if (!on) return
         val row = row()
         val text = column()
-        text.addView(label(if (on) "Parent mode is on" else "Parent mode", sizeSp = 20f, weight = Weight.MEDIUM, colorId = if (on) R.color.accent else R.color.text))
+        text.addView(label("Parent mode is on", sizeSp = 20f, weight = Weight.MEDIUM, colorId = R.color.accent))
         text.addView(
             label(
-                if (on) "Nothing is counted or blocked until the screensaver starts or the TV goes to sleep." else "Turn off every limit until the screensaver starts or the TV goes to sleep.",
+                "Nothing is counted or blocked until the screensaver starts or the TV goes to sleep.",
                 sizeSp = 15f,
                 colorId = R.color.muted,
             ),
         )
         row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        val button = tvButton(if (on) "Turn off parent mode" else "Start parent mode") {
-            if (on) ParentMode.shared.end() else ParentMode.shared.start()
+        val button = tvButton("Turn off parent mode") {
+            ParentMode.shared.end()
             render(focusTag = TAG_PARENT_MODE)
         }.apply { tag = TAG_PARENT_MODE }
         row.addView(button)
