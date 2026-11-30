@@ -4,6 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.kotlinx.kover")
 }
 
 // The TubeGuard backend address. Empty (the default) leaves every TubeGuard part of the app switched off, so
@@ -83,6 +84,10 @@ android {
         jvmTarget = "17"
     }
 
+    // Robolectric tests read the app's resources and manifest.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -91,6 +96,19 @@ dependencies {
     // Draws the QR codes: TubeGuard sign-in in every copy, and the donation link in the GitHub copy.
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
+    // Runs Android code (the tracking service) on the JVM without a device.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+}
+
+// Coverage from the unit tests: ./gradlew koverHtmlReportGithubDebug (report in app/build/reports/kover).
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("dev.tvlimiter.BuildConfig", "dev.tvlimiter.R", "dev.tvlimiter.R\$*")
+            }
+        }
+    }
 }
 
 /** The URL as a build setting, and the manifest switches that keep TubeGuard's parts out of a build with no URL. */
