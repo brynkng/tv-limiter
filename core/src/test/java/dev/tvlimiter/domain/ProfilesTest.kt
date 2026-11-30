@@ -32,20 +32,20 @@ class ProfilesTest {
     }
 
     @Test
-    fun `an age range sets the band older TubeGuard builds know, and skipping it keeps the band`() {
+    fun `an age range sets the band older TubeGuard builds know, and a profile without one keeps its band`() {
         assertEquals(
             listOf(AgeBand.YOUNG, AgeBand.OLDER, AgeBand.OLDER, AgeBand.TEEN),
             AgeRange.entries.map { young.withAgeRange(it).band },
         )
         val older = teen.withAgeRange(AgeRange.AGE_7_TO_9)
         assertEquals(AgeRange.AGE_7_TO_9, older.ageRange)
-        val skipped = older.withAgeRange(null)
-        assertEquals(null, skipped.ageRange)
-        assertEquals(AgeBand.OLDER, skipped.band)
+        val unset = older.withAgeRange(null)
+        assertEquals(null, unset.ageRange)
+        assertEquals(AgeBand.OLDER, unset.band)
     }
 
     @Test
-    fun `the age shows the range, or nothing when skipped`() {
+    fun `the age shows the range, or nothing before one is picked`() {
         assertEquals("10 to 12", young.withAgeRange(AgeRange.AGE_10_TO_12).ageLabel())
         assertEquals("", young.ageLabel())
         assertEquals("Age not set", young.ageLabel(none = "Age not set"))

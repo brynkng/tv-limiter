@@ -33,7 +33,7 @@ class SettingsSyncWireTest {
         assertEquals("profile", p["kind"]!!.jsonPrimitive.content)
         assertEquals("leo1", p["id"]!!.jsonPrimitive.content)
         assertEquals(setOf("id", "name", "band", "tubeGuardChildId", "linkChosen", "ageRange"), p["body"]!!.jsonObject.keys)
-        // Sent as null when skipped, so the backend knows this build has the field and clears it.
+        // Sent as null when none is picked yet, so the backend knows this build has the field.
         assertEquals(JsonNull, p["body"]!!.jsonObject["ageRange"])
         assertEquals("OLDER", p["body"]!!.jsonObject["band"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, p["body"]!!.jsonObject["tubeGuardChildId"])
